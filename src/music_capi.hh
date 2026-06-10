@@ -1,0 +1,39 @@
+// This file is part of MUSIC
+// A C-ABI bridge exposing MUSIC's IC-generation pipeline as a shared library,
+// so it can be driven in-process from the EnzoNG.jl unified multi-code framework
+// (Julia `MusicLib` over CodeBridge) the same way Enzo/RAMSES/Arepo are wrapped.
+//
+// The pipeline itself is unchanged: `music_generate` parses a MUSIC config file
+// and runs the exact `music_run_config` driver extracted from main.cc, letting the
+// selected output plugin (enzo / grafic2 / arepo / gadget2) write each code's
+// native IC files. This header is the stable surface the Julia @xcall sites bind to.
+
+#ifndef MUSIC_CAPI_HH
+#define MUSIC_CAPI_HH
+
+#ifdef __cplusplus
+extern "C"
+{
+#endif
+
+  //! Run the full MUSIC IC pipeline on the config file at `conffile`.
+  //! The output format/filename are taken from the config's [output] section.
+  //! Returns 0 on success, non-zero on failure (see music_last_error()).
+  int music_generate(const char *conffile);
+
+  //! Returns a human-readable message for the most recent failure on this thread
+  //! (empty string if the last call succeeded). The pointer is owned by MUSIC.
+  const char *music_last_error(void);
+
+  //! Returns the MUSIC code version string ("major.minor"). Owned by MUSIC.
+  const char *music_version(void);
+
+  //! Bytes per real_t the library was compiled with (4=float, 8=double, 16=long
+  //! double). Lets the Julia binding assert it matches CODE_PRECISION.
+  int music_real_bytes(void);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif // MUSIC_CAPI_HH
