@@ -100,6 +100,7 @@ void modify_grid_for_TF(const refinement_hierarchy &rh_full, refinement_hierarch
 void print_hierarchy_stats(config_file &cf, const refinement_hierarchy &rh);
 void store_grid_structure(config_file &cf, const refinement_hierarchy &rh);
 double compute_finest_mean(grid_hierarchy &u);
+int music_run_config(config_file &cf, const std::string &cfname);
 double compute_finest_sigma(grid_hierarchy &u);
 
 void splash(void)
@@ -374,44 +375,22 @@ void output_system_info()
 
 region_generator_plugin *the_region_generator;
 
-int main(int argc, const char *argv[])
+// Run the full MUSIC IC-generation pipeline on an already-parsed config object.
+// Extracted verbatim from the body of main() so the pipeline can be driven
+// in-process through the C-ABI bridge (src/plugins/music_capi.cc) exactly as it
+// is from the command line. `cfname` is used only to name the per-run log file.
+int music_run_config(config_file &cf, const std::string &cfname)
 {
 	const unsigned nbnd = 4;
 
 	unsigned lbase, lmax, lbaseTF;
 
-#if defined(NDEBUG)
-	music::logger::set_level(music::log_level::info);
-#else
-	music::logger::set_level(music::log_level::debug);
-#endif
-
-	//------------------------------------------------------------------------------
-	//... parse command line options
-	//------------------------------------------------------------------------------
-
-	
-	if (argc != 2)
-	{
-		splash();
-		std::cout << " This version is compiled with the following plug-ins:\n";
-
-		cosmology::print_ParameterSets();
-		print_region_generator_plugins();
-		print_transfer_function_plugins();
-		print_RNG_plugins();
-		print_output_plugins();
-
-		std::cerr << "\n In order to run, you need to specify a parameter file!\n\n";
-		exit(0);
-	}
-
 	//------------------------------------------------------------------------------
 	//... open log file
 	//------------------------------------------------------------------------------
 
-	char logfname[128];
-	snprintf(logfname, 128, "%s_log.txt", argv[1]);
+	char logfname[160];
+	snprintf(logfname, 160, "%s_log.txt", cfname.c_str());
 	music::logger::set_output(logfname);
 	time_t ltime = time(NULL);
 
@@ -423,7 +402,6 @@ int main(int argc, const char *argv[])
 	//------------------------------------------------------------------------------
 	//... read and interpret config file
 	//------------------------------------------------------------------------------
-	config_file cf(argv[1]);
 	std::string tfname, randfname, temp;
 	bool force_shift(false);
 
@@ -1423,4 +1401,37 @@ int main(int argc, const char *argv[])
 	cf.dump_to_log();
 
 	return 0;
+}
+
+int main(int argc, const char *argv[])
+{
+#if defined(NDEBUG)
+	music::logger::set_level(music::log_level::info);
+#else
+	music::logger::set_level(music::log_level::debug);
+#endif
+
+	//------------------------------------------------------------------------------
+	//... parse command line options
+	//------------------------------------------------------------------------------
+	if (argc != 2)
+	{
+		splash();
+		std::cout << " This version is compiled with the following plug-ins:\n";
+
+		cosmology::print_ParameterSets();
+		print_region_generator_plugins();
+		print_transfer_function_plugins();
+		print_RNG_plugins();
+		print_output_plugins();
+
+		std::cerr << "\n In order to run, you need to specify a parameter file!\n\n";
+		return 0;
+	}
+
+	//------------------------------------------------------------------------------
+	//... read and interpret config file, then run the pipeline
+	//------------------------------------------------------------------------------
+	config_file cf(argv[1]);
+	return music_run_config(cf, argv[1]);
 }
