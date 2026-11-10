@@ -5,6 +5,8 @@
 
 #include <string>
 #include <exception>
+#include <unistd.h>
+#include <limits.h>
 
 #include "general.hh"
 #include "logger.hh"
@@ -54,6 +56,30 @@ extern "C" int music_generate(const char *conffile)
     g_last_error = "music_generate: unknown (non-std::exception) error";
     return 1;
   }
+}
+
+extern "C" int music_generate_in(const char *conffile, const char *workdir)
+{
+  if (workdir == nullptr || *workdir == 0)
+    return music_generate(conffile);
+  char old[PATH_MAX];
+  if (getcwd(old, sizeof(old)) == nullptr)
+  {
+    g_last_error = "music_generate_in: getcwd failed";
+    return 3;
+  }
+  if (chdir(workdir) != 0)
+  {
+    g_last_error = std::string("music_generate_in: cannot chdir to ") + workdir;
+    return 3;
+  }
+  int rc = music_generate(conffile);
+  if (chdir(old) != 0 && rc == 0)
+  {
+    g_last_error = "music_generate_in: could not restore working directory";
+    rc = 3;
+  }
+  return rc;
 }
 
 extern "C" const char *music_last_error(void)
