@@ -13,6 +13,8 @@
 # compile flags but not the link, so we pass -lomp explicitly), FFTW/GSL/HDF5 from
 # Homebrew. CLASS (network FetchContent) and PANPHASIA (Fortran) are disabled — the
 # built-in Eisenstein&Hu transfer function + MUSIC RNG cover cosmological zoom ICs.
+# (Set MUSIC_PANPHASIA=ON with a Homebrew gfortran to enable PANPHASIA; the link
+#  line then also needs -lgfortran.)
 #
 # Usage:  bash deps/build_music_darwin.sh [music_repo_root]
 # Output: <root>/build/MUSIC  and  <root>/build/libmusic_capi.dylib
@@ -33,7 +35,7 @@ echo "   libomp= $OMP"
 # ── stage 1: configure + build stock MUSIC (re-globs src/*.cc, so the shim is in) ──
 cmake -B "$BUILD" -S "$ROOT" -G "Unix Makefiles" \
   -DCMAKE_BUILD_TYPE=Release \
-  -DENABLE_CLASS=OFF -DENABLE_PANPHASIA=OFF \
+  -DENABLE_CLASS=OFF -DENABLE_PANPHASIA=${MUSIC_PANPHASIA:-OFF} \
   -DCODE_PRECISION=DOUBLE \
   -DCMAKE_PREFIX_PATH="/opt/homebrew;$FFTW;$OMP" \
   -DFFTW3_DIRECTORY="$FFTW" \

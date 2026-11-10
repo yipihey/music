@@ -32,6 +32,11 @@ extern "C"
   //! double). Lets the Julia binding assert it matches CODE_PRECISION.
   int music_real_bytes(void);
 
+  //! Comma-separated list of optional features compiled into this library,
+  //! e.g. "PANPHASIA,CLASS,HDF5". Lets the Julia binding refuse a spec that
+  //! needs a feature the loaded build lacks (instead of a late plugin error).
+  const char *music_features(void);
+
 #ifdef __cplusplus
 }
 #endif

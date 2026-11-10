@@ -11,7 +11,7 @@
 #include "config_file.hh"
 #include "music_capi.hh"
 
-#define THE_MUSIC_CAPI_VERSION "2.0a"
+#define THE_MUSIC_CAPI_VERSION "2.0b"
 
 // Defined in main.cc — the full IC-generation pipeline on an already-parsed config.
 int music_run_config(config_file &cf, const std::string &cfname);
@@ -69,4 +69,24 @@ extern "C" const char *music_version(void)
 extern "C" int music_real_bytes(void)
 {
   return (int)sizeof(real_t);
+}
+
+extern "C" const char *music_features(void)
+{
+  static const std::string f = []()
+  {
+    std::string s;
+    auto add = [&s](const char *x) { if (!s.empty()) s += ","; s += x; };
+#if defined(HAVE_PANPHASIA)
+    add("PANPHASIA");
+#endif
+#if defined(USE_CLASS)
+    add("CLASS");
+#endif
+#if defined(H5_USE_16_API) || defined(USE_HDF5) || defined(HAVE_HDF5)
+    add("HDF5");
+#endif
+    return s;
+  }();
+  return f.c_str();
 }
