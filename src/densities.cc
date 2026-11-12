@@ -265,7 +265,7 @@ void GenerateDensityUnigrid(config_file &cf, const cosmology::calculator* cc, tf
 	bool fix  = cf.get_value_safe<bool>("setup","fix_mode_amplitude",false);
 	bool flip = cf.get_value_safe<bool>("setup","flip_mode_amplitude",false);
 
-	unsigned nbase = 1 << levelmin;
+	unsigned nbase = 1u << levelmin;
 
 	music::ilog.Print("- Running unigrid density convolution...");
 
@@ -338,7 +338,7 @@ void GenerateDensityHierarchy(config_file &cf, const cosmology::calculator* cc, 
 		music::wlog.Print("You have chosen mode fixing for a zoom. This is not well tested,\n please proceed at your own risk...");
 	}
 
-	unsigned nbase = 1 << levelmin;
+	unsigned nbase = 1u << levelmin;
 
 	convolution::kernel_creator *the_kernel_creator  = convolution::get_kernel_map()["tf_kernel_k"];
 	convolution::kernel *the_tf_kernel = the_kernel_creator->create(cf, ptf, refh, type);

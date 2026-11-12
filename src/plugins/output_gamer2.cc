@@ -413,7 +413,7 @@ class gamer2_output_plugin : public output_plugin
         for (unsigned ilevel = levelmin_; ilevel <= levelmax_; ++ilevel)
         {
             /* uniform particle mass for each level */
-            double dx   = boxlength_ / (double)(1 << ilevel);
+            double dx   = boxlength_ / (double)(1ull << ilevel);
             double dx3  = dx * dx * dx;
             double rhom = 2.77519737e11; // h-1 M_o / (h-1 Mpc)**3
             real_t cmass;

@@ -907,7 +907,7 @@ public:
 			if (coord == 0)
 				std::cout << " - gadget2 output plug-in will shift particle positions back...\n";
 
-			double h = 1.0 / (1 << levelmin_);
+			double h = 1.0 / (double)(1ull << levelmin_);
 			shift = new double[3];
 			shift[0] = -(double)cf_.get_value<int>("setup", "shift_x") * h;
 			shift[1] = -(double)cf_.get_value<int>("setup", "shift_y") * h;
@@ -943,7 +943,7 @@ public:
 		if (do_baryons_ && !do_glass_)
 		{
 
-			double h = 1. / (1 << gh.levelmax());
+			double h = 1. / (double)(1ull << gh.levelmax());
 
 			if (shift == NULL)
 			{
@@ -1436,7 +1436,7 @@ public:
 			if (coord == 0)
 				std::cout << " - gadget2 output plug-in will shift particle positions back...\n";
 
-			double h = 1.0 / (1 << levelmin_);
+			double h = 1.0 / (double)(1ull << levelmin_);
 			shift = new double[3];
 			shift[0] = -(double)cf_.get_value<int>("setup", "shift_x") * h;
 			shift[1] = -(double)cf_.get_value<int>("setup", "shift_y") * h;
@@ -1470,7 +1470,7 @@ public:
 		//... is used when computing the convolution kernel for SPH baryons)
 		if (do_baryons_)
 		{
-			double h = 1. / (1 << gh.levelmax());
+			double h = 1. / (double)(1ull << gh.levelmax());
 
 			if (shift == NULL)
 			{

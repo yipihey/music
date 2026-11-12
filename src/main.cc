@@ -141,7 +141,7 @@ void modify_grid_for_TF(const refinement_hierarchy &rh_full, refinement_hierarch
 
 	for (unsigned i = lbase + 1; i <= lmax; ++i)
 	{
-		int x0[3], lx[3], lxmax = 0;
+		index_t x0[3]; int lx[3], lxmax = 0;
 
 		for (int j = 0; j < 3; ++j)
 		{
@@ -174,7 +174,7 @@ void modify_grid_for_TF(const refinement_hierarchy &rh_full, refinement_hierarch
 
 		for (unsigned i = lbase; i <= lbaseTF; ++i)
 		{
-			unsigned nfull = (unsigned)pow(2, i);
+			unsigned nfull = (unsigned)(1ull << i);  // TF levelmin <= 30; modify_grid_for_TF only touches levelmin..levelmin_TF
 			rh_TF.adjust_level(i, nfull, nfull, nfull, 0, 0, 0);
 		}
 	}
@@ -188,7 +188,7 @@ void print_hierarchy_stats(config_file &cf, const refinement_hierarchy &rh)
 	double boxlength = cf.get_value<double>("setup", "boxlength");
 
 	unsigned levelmin = rh.levelmin();
-	double dx = boxlength / (double)(1 << levelmin), dx3 = dx * dx * dx;
+	double dx = boxlength / (double)(1ull << levelmin), dx3 = dx * dx * dx;
 	double rhom = 2.77519737e11; // h-1 M_o / (h-1 Mpc)**3
 	double cmass, bmass(0.0), mtotgrid;
 	if (bbaryons)
@@ -209,7 +209,7 @@ void print_hierarchy_stats(config_file &cf, const refinement_hierarchy &rh)
 
 	for (unsigned ilevel = rh.levelmin(); ilevel <= rh.levelmax(); ++ilevel)
 	{
-		double rfac = 1.0 / (1 << (ilevel - rh.levelmin())), rfac3 = rfac * rfac * rfac;
+		double rfac = 1.0 / (double)(1ull << (ilevel - rh.levelmin())), rfac3 = rfac * rfac * rfac;
 
 		mtotgrid = omegam * rhom * dx3 * rfac3 * rh.size(ilevel, 0) * rh.size(ilevel, 1) * rh.size(ilevel, 2);
 		music::ilog
@@ -633,7 +633,7 @@ int music_run_config(config_file &cf, const std::string &cfname)
 						*data_forIO.get_grid(data_forIO.levelmax()) = *f.get_grid(f.levelmax());
 						poisson_hybrid(*data_forIO.get_grid(data_forIO.levelmax()), icoord, grad_order,
 													 data_forIO.levelmin() == data_forIO.levelmax(), decic_DM);
-						*data_forIO.get_grid(data_forIO.levelmax()) /= 1 << f.levelmax();
+						*data_forIO.get_grid(data_forIO.levelmax()) /= (double)(1ull << f.levelmax());
 						the_poisson_solver->gradient_add(icoord, u, data_forIO);
 					}
 					else
@@ -693,7 +693,7 @@ int music_run_config(config_file &cf, const std::string &cfname)
 							*data_forIO.get_grid(data_forIO.levelmax()) = *f.get_grid(f.levelmax());
 							poisson_hybrid(*data_forIO.get_grid(data_forIO.levelmax()), icoord, grad_order,
 														 data_forIO.levelmin() == data_forIO.levelmax(), decic_baryons);
-							*data_forIO.get_grid(data_forIO.levelmax()) /= 1 << f.levelmax();
+							*data_forIO.get_grid(data_forIO.levelmax()) /= (double)(1ull << f.levelmax());
 							the_poisson_solver->gradient_add(icoord, u, data_forIO);
 						}
 						else
@@ -758,7 +758,7 @@ int music_run_config(config_file &cf, const std::string &cfname)
 						*data_forIO.get_grid(data_forIO.levelmax()) = *f.get_grid(f.levelmax());
 						poisson_hybrid(*data_forIO.get_grid(data_forIO.levelmax()), icoord, grad_order,
 													 data_forIO.levelmin() == data_forIO.levelmax(), decic_baryons);
-						*data_forIO.get_grid(data_forIO.levelmax()) /= 1 << f.levelmax();
+						*data_forIO.get_grid(data_forIO.levelmax()) /= (double)(1ull << f.levelmax());
 						the_poisson_solver->gradient_add(icoord, u, data_forIO);
 					}
 					else
@@ -829,7 +829,7 @@ int music_run_config(config_file &cf, const std::string &cfname)
 						*data_forIO.get_grid(data_forIO.levelmax()) = *f.get_grid(f.levelmax());
 						poisson_hybrid(*data_forIO.get_grid(data_forIO.levelmax()), icoord, grad_order,
 													 data_forIO.levelmin() == data_forIO.levelmax(), decic_DM);
-						*data_forIO.get_grid(data_forIO.levelmax()) /= 1 << f.levelmax();
+						*data_forIO.get_grid(data_forIO.levelmax()) /= (double)(1ull << f.levelmax());
 						the_poisson_solver->gradient_add(icoord, u, data_forIO);
 					}
 					else
@@ -887,7 +887,7 @@ int music_run_config(config_file &cf, const std::string &cfname)
 						*data_forIO.get_grid(data_forIO.levelmax()) = *f.get_grid(f.levelmax());
 						poisson_hybrid(*data_forIO.get_grid(data_forIO.levelmax()), icoord, grad_order,
 													 data_forIO.levelmin() == data_forIO.levelmax(), decic_baryons);
-						*data_forIO.get_grid(data_forIO.levelmax()) /= 1 << f.levelmax();
+						*data_forIO.get_grid(data_forIO.levelmax()) /= (double)(1ull << f.levelmax());
 						the_poisson_solver->gradient_add(icoord, u, data_forIO);
 					}
 					else
@@ -1005,7 +1005,7 @@ int music_run_config(config_file &cf, const std::string &cfname)
 					*data_forIO.get_grid(data_forIO.levelmax()) = *f.get_grid(f.levelmax());
 					poisson_hybrid(*data_forIO.get_grid(data_forIO.levelmax()), icoord, grad_order,
 												 data_forIO.levelmin() == data_forIO.levelmax(), decic_DM);
-					*data_forIO.get_grid(data_forIO.levelmax()) /= (1 << f.levelmax());
+					*data_forIO.get_grid(data_forIO.levelmax()) /= (double)(1ull << f.levelmax());
 					the_poisson_solver->gradient_add(icoord, u1, data_forIO);
 				}
 				else
@@ -1102,7 +1102,7 @@ int music_run_config(config_file &cf, const std::string &cfname)
 						*data_forIO.get_grid(data_forIO.levelmax()) = *f.get_grid(f.levelmax());
 						poisson_hybrid(*data_forIO.get_grid(data_forIO.levelmax()), icoord, grad_order,
 													 data_forIO.levelmin() == data_forIO.levelmax(), decic_baryons);
-						*data_forIO.get_grid(data_forIO.levelmax()) /= (1 << f.levelmax());
+						*data_forIO.get_grid(data_forIO.levelmax()) /= (double)(1ull << f.levelmax());
 						the_poisson_solver->gradient_add(icoord, u1, data_forIO);
 					}
 					else
@@ -1217,7 +1217,7 @@ int music_run_config(config_file &cf, const std::string &cfname)
 					*data_forIO.get_grid(data_forIO.levelmax()) = *f.get_grid(f.levelmax());
 					poisson_hybrid(*data_forIO.get_grid(data_forIO.levelmax()), icoord, grad_order,
 												 data_forIO.levelmin() == data_forIO.levelmax(), decic_DM);
-					*data_forIO.get_grid(data_forIO.levelmax()) /= 1 << f.levelmax();
+					*data_forIO.get_grid(data_forIO.levelmax()) /= (double)(1ull << f.levelmax());
 					the_poisson_solver->gradient_add(icoord, u1, data_forIO);
 				}
 				else
@@ -1337,7 +1337,7 @@ int music_run_config(config_file &cf, const std::string &cfname)
 						*data_forIO.get_grid(data_forIO.levelmax()) = *f.get_grid(f.levelmax());
 						poisson_hybrid(*data_forIO.get_grid(data_forIO.levelmax()), icoord, grad_order,
 													 data_forIO.levelmin() == data_forIO.levelmax(), decic_baryons);
-						*data_forIO.get_grid(data_forIO.levelmax()) /= 1 << f.levelmax();
+						*data_forIO.get_grid(data_forIO.levelmax()) /= (double)(1ull << f.levelmax());
 						the_poisson_solver->gradient_add(icoord, u1, data_forIO);
 					}
 					else

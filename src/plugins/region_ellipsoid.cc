@@ -583,7 +583,7 @@ private:
 
     void apply_shift(size_t Np, double *p, int *shift, int levelmin)
     {
-        double dx = 1.0 / (1 << levelmin);
+        double dx = 1.0 / (double)(1ull << levelmin);
         music::ilog.Print("unapplying shift of previous zoom region to region particles :\n"
                 "\t [%d,%d,%d] = (%f,%f,%f)",
                 shift[0], shift[1], shift[2], shift[0] * dx, shift[1] * dx, shift[2] * dx);
@@ -814,7 +814,7 @@ public:
 
     void get_center_unshifted(vec3_t &xc) const
     {
-        double dx = 1.0 / (1 << shift_level);
+        double dx = 1.0 / (double)(1ull << shift_level);
         pellip_[levelmax_]->get_center(xc);
 
         xc[0] += shift[0] * dx;

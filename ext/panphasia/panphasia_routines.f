@@ -202,7 +202,8 @@ c===============================================================================
 
       integer*4 wn_level_base,i_base,i_base_y,i_base_z
       integer*8 i_xorigin_base,i_yorigin_base,i_zorigin_base, check_rand
-      integer lextra,ratio
+      integer lextra
+      integer*8 ratio   ! 64-bit: 2**lextra overflows int32 for lextra>=31 (deep levels)
       character*20 phase_name
 
 c-----------------------------------------------------------------------------------------------
@@ -214,7 +215,7 @@ c-------------------------------------------------------------------------------
       call parse_descriptor(descriptor ,wn_level_base,i_xorigin_base,i_yorigin_base,
      &                      i_zorigin_base,i_base,i_base_y,i_base_z,check_rand,phase_name)
       lextra = lev - wn_level_base
-      ratio  = 2**lextra
+      ratio  = 2_8**lextra
       
       ix_abs = ishft(i_xorigin_base,lextra)
       iy_abs = ishft(i_yorigin_base,lextra)

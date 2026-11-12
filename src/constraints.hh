@@ -170,7 +170,7 @@ public:
 		if (cset_.size() == 0 || constr_level_ != ilevel)
 			return;
 
-		unsigned nlvl = 1 << ilevel;
+		double nlvl = (double)(1ull << ilevel);
 		double boxlength = pcf_->get_value<double>("setup", "boxlength");
 
 		//... compute constraint coordinates for grid
@@ -192,7 +192,7 @@ public:
 		unsigned levelmin = pcf_->get_value<unsigned>("setup", "levelmin_TF");
 
 		bool bperiodic = ilevel == levelmin;
-		double dx = pcf_->get_value<double>("setup", "boxlength") / (1 << ilevel);
+		double dx = pcf_->get_value<double>("setup", "boxlength") / (double)(1ull << ilevel);
 
 		music::ilog.Print("Computing constrained realization...");
 
@@ -272,7 +272,7 @@ public:
 							w[q] = 0.0;
 					}
 
-			int nlvl05 = 1 << (ilevel - 1);
+			long nlvl05 = 1l << (ilevel - 1);
 			int xs = nlvl05 - x0[0], ys = nlvl05 - x0[1], zs = nlvl05 - x0[2];
 
 			for (size_t i = 0; i < cset_.size(); ++i)

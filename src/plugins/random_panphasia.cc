@@ -53,8 +53,11 @@ extern "C"
 {
   void start_panphasia_(pan_state_ *lstate, const char *descriptor, int *ngrid, int *bverbose);
 
-  void parse_descriptor_(const char *descriptor, int16_t *l, int32_t *ix, int32_t *iy, int32_t *iz, int16_t *side1,
-                         int16_t *side2, int16_t *side3, int32_t *check_int, char *name);
+  // NB: types must match the Fortran (l, side: integer*4; origins, check: integer*8). The former
+  // int16/int32 declarations only worked because Fortran's wider stores were overwritten in order by
+  // the following arguments, and truncated descriptor origins >= 2^31 (levels > 31).
+  void parse_descriptor_(const char *descriptor, int32_t *l, int64_t *ix, int64_t *iy, int64_t *iz, int32_t *side1,
+                         int32_t *side2, int32_t *side3, int64_t *check_int, char *name);
 
   void panphasia_cell_properties_(pan_state_ *lstate, int *ixcell, int *iycell, int *izcell, double *cell_prop);
 
@@ -98,10 +101,10 @@ protected:
 
   struct panphasia_descriptor
   {
-    int16_t wn_level_base;
-    int32_t i_xorigin_base, i_yorigin_base, i_zorigin_base;
-    int16_t i_base, i_base_y, i_base_z;
-    int32_t check_rand;
+    int32_t wn_level_base;
+    int64_t i_xorigin_base, i_yorigin_base, i_zorigin_base;
+    int32_t i_base, i_base_y, i_base_z;
+    int64_t check_rand;
     std::string name;
 
     explicit panphasia_descriptor(std::string dstring)
@@ -148,7 +151,9 @@ protected:
     int a = 1;
     if (b <= a)
       return a;
-    while (2 * a < b)
+    // '<=' (was '<'): for b an exact power of two (descriptor side 2,4,8,..) the old loop returned b/2,
+    // making nxremap = 2*nx_m without the matching remap (garbled fields, 1-cell-per-origin-unit shifts)
+    while (2 * a <= b)
       a = 2 * a;
     return a;
   }
@@ -266,8 +271,11 @@ void RNG_panphasia::fill_grid(int level, DensityGrid<real_t> &R)
   complex_t *pc0, *pc1, *pc2, *pc3, *pc4;
 
   // determine resolution and offset so that we can do proper resampling
-  int ileft[3], ileft_corner[3], nx[3], nxremap[3];
+  // 64-bit: absolute cell indices reach 2^level (and grid_p_/grid_m_ times that) -- overflow of int beyond level 30
+  long long ileft[3], ileft_corner[3];
+  int nx[3], nxremap[3];
   int iexpand_left[3];
+  const long long nlev_cells = 1ll << level; // cells of this level across the periodic box
 
   for (int k = 0; k < 3; ++k)
   {
@@ -281,27 +289,28 @@ void RNG_panphasia::fill_grid(int level, DensityGrid<real_t> &R)
     else
     {
       if( margins_[0] < 0 ){
-        ileft_corner[k] = (ileft[k] - nx[k] / 4 + (1 << level)) % (1 << level); // Isolated
-        ileft_corner[k] = (ileft[k] - nx[k] / 4 + (1 << level)) % (1 << level); // Isolated
+        ileft_corner[k] = (ileft[k] - nx[k] / 4 + nlev_cells) % nlev_cells; // Isolated
+        ileft_corner[k] = (ileft[k] - nx[k] / 4 + nlev_cells) % nlev_cells; // Isolated
       }else{
-        ileft_corner[k] = (ileft[k] - margins_[k] + (1 << level)) % (1 << level); // Isolated
-        ileft_corner[k] = (ileft[k] - margins_[k] + (1 << level)) % (1 << level); // Isolated
+        ileft_corner[k] = (ileft[k] - margins_[k] + nlev_cells) % nlev_cells; // Isolated
+        ileft_corner[k] = (ileft[k] - margins_[k] + nlev_cells) % nlev_cells; // Isolated
       }
     }
-    iexpand_left[k] = (ileft_corner[k] % grid_m_ == 0) ? 0 : ileft_corner[k] % grid_m_;
+    iexpand_left[k] = (ileft_corner[k] % grid_m_ == 0) ? 0 : (int)(ileft_corner[k] % grid_m_);
     // fprintf(stderr, "dim=%c : ileft = %d, ileft_corner %d, nx = %d\n", 'x' + k, ileft[k],ileft_corner[k],nx[k]);
   };
 
-  int ileft_corner_m[3], ileft_corner_p[3], nx_m[3];
+  long long ileft_corner_m[3], ileft_corner_p[3];
+  int nx_m[3];
   int ileft_max_expand = std::max(iexpand_left[0], std::max(iexpand_left[1], iexpand_left[2]));
 
   for (int k = 0; k < 3; ++k)
   {
     ileft_corner_m[k] = ((ileft_corner[k] - iexpand_left[k]) +
-                         coordinate_system_shift_[k] * (1 << (level - levelmin_final_)) + (1 << level)) %
-                        (1 << level);
+                         (long long)coordinate_system_shift_[k] * (1ll << (level - levelmin_final_)) + nlev_cells) %
+                        nlev_cells;
 
-    ileft_corner_p[k] = grid_p_ * ileft_corner_m[k] / grid_m_;
+    ileft_corner_p[k] = (long long)grid_p_ * ileft_corner_m[k] / grid_m_;
     nx_m[k] = (ileft_max_expand != 0) ? nx[k] + ileft_max_expand : nx[k];
     if (nx_m[k] % grid_m_ != 0)
       nx_m[k] = nx_m[k] + grid_m_ - nx_m[k] % grid_m_;
@@ -358,7 +367,7 @@ void RNG_panphasia::fill_grid(int level, DensityGrid<real_t> &R)
     const int mythread = 0;
 #endif
     int odd_x, odd_y, odd_z;
-    int ng_level = ngrid_ * (1 << (level - levelmin_)); // full resolution of current level
+    long long ng_level = (long long)ngrid_ * (1ll << (level - levelmin_)); // full resolution of current level
 
     int verbosity = (mythread == 0);
     char descriptor[100];
@@ -367,7 +376,8 @@ void RNG_panphasia::fill_grid(int level, DensityGrid<real_t> &R)
 
     if (level == levelmin_)
     {
-      start_panphasia_(&lstate[mythread], descriptor, &ng_level, &verbosity);
+      int ng_level_i = (int)ng_level; // levelmin level only (small)
+      start_panphasia_(&lstate[mythread], descriptor, &ng_level_i, &verbosity);
     }
 
     {
@@ -377,7 +387,7 @@ void RNG_panphasia::fill_grid(int level, DensityGrid<real_t> &R)
 
       lextra = (log10((double)ng_level / (double)d.i_base) + 0.001) / log10(2.0);
       level_p = d.wn_level_base + lextra;
-      assert(ng_level == (1 << lextra) * d.i_base);
+      assert(ng_level == (1ll << lextra) * d.i_base);
 
       ix_rel[0] = ileft_corner_p[0];
       ix_rel[1] = ileft_corner_p[1];
@@ -552,7 +562,7 @@ void RNG_panphasia::fill_grid(int level, DensityGrid<real_t> &R)
     const int mythread = 0;
 #endif
     int odd_x, odd_y, odd_z;
-    int ng_level = ngrid_ * (1 << (level - levelmin_)); // full resolution of current level
+    long long ng_level = (long long)ngrid_ * (1ll << (level - levelmin_)); // full resolution of current level
     int verbosity = (mythread == 0);
     char descriptor[100];
     memset(descriptor, 0, 100);
@@ -560,7 +570,8 @@ void RNG_panphasia::fill_grid(int level, DensityGrid<real_t> &R)
 
     if (level == levelmin_)
     {
-      start_panphasia_(&lstate[mythread], descriptor, &ng_level, &verbosity);
+      int ng_level_i = (int)ng_level; // levelmin level only (small)
+      start_panphasia_(&lstate[mythread], descriptor, &ng_level_i, &verbosity);
     }
 
     {
@@ -571,7 +582,7 @@ void RNG_panphasia::fill_grid(int level, DensityGrid<real_t> &R)
       lextra = (log10((double)ng_level / (double)d.i_base) + 0.001) / log10(2.0);
       level_p = d.wn_level_base + lextra;
 
-      assert(ng_level == (1 << lextra) * d.i_base);
+      assert(ng_level == (1ll << lextra) * d.i_base);
 
       ix_rel[0] = ileft_corner_p[0];
       ix_rel[1] = ileft_corner_p[1];

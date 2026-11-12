@@ -144,6 +144,12 @@ void RNG_music::parse_random_parameters(void)
 
 void RNG_music::compute_random_numbers(void)
 {
+  // the MUSIC white-noise cubes index cells with 32-bit int (rng class): not deep-zoom capable
+  if (levelmax_ > 30)
+  {
+    music::elog.Print("generator=MUSIC supports levelmax <= 30 (32-bit noise-cube indices). Use PANPHASIA for deeper zooms.");
+    throw std::runtime_error("generator=MUSIC: levelmax > 30 not supported");
+  }
   bool rndsign = pcf_->get_value_safe<bool>("random", "grafic_sign", false);
   bool bUseNGenIC = pcf_->get_value_safe<bool>("random","coarse_ngenic",false);
 

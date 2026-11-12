@@ -531,7 +531,8 @@ public:
 	//! vector of pointers to the underlying rectangular mesh data for each level
 	std::vector<MeshvarBnd<T> *> m_pgrids;
 
-	std::vector<int>
+	// absolute offsets can reach 2^levelmax (>2^31 beyond level 30): 64 bit
+	std::vector<ptrdiff_t>
 			m_xoffabs, //!< vector of x-offsets of a level mesh relative to the coarser level
 			m_yoffabs, //!< vector of x-offsets of a level mesh relative to the coarser level
 			m_zoffabs; //!< vector of x-offsets of a level mesh relative to the coarser level
@@ -767,7 +768,7 @@ public:
 	 *  @return integer value denoting the absolute offset in units of fine grid cells
 	 *  @sa offset
 	 */
-	int offset_abs(int ilevel, int idim) const
+	ptrdiff_t offset_abs(int ilevel, int idim) const
 	{
 		if (idim == 0)
 			return m_xoffabs[ilevel];
@@ -787,7 +788,7 @@ public:
 	 */
 	void cell_pos(unsigned ilevel, int i, int j, int k, double *ppos) const
 	{
-		double h = 1.0 / (1 << ilevel); //, htop = h*2.0;
+		double h = 1.0 / (double)(1ull << ilevel); //, htop = h*2.0;
 		ppos[0] = h * ((double)offset_abs(ilevel, 0) + (double)i + 0.5);
 		ppos[1] = h * ((double)offset_abs(ilevel, 1) + (double)j + 0.5);
 		ppos[2] = h * ((double)offset_abs(ilevel, 2) + (double)k + 0.5);
@@ -805,7 +806,7 @@ public:
 	 */
 	void grid_bbox(unsigned ilevel, double *left, double *right) const
 	{
-		double h = 1.0 / (1 << ilevel); //, htop = h*2.0;
+		double h = 1.0 / (double)(1ull << ilevel); //, htop = h*2.0;
 		left[0] = h * ((double)offset_abs(ilevel, 0));
 		left[1] = h * ((double)offset_abs(ilevel, 1));
 		left[2] = h * ((double)offset_abs(ilevel, 2));
@@ -1102,9 +1103,9 @@ public:
 	 * @param nz new z-extent in fine grid cells
 	 * @param enforce_coarse_mean enforces the average of 8 cells on a fine level to equal the coarse 
 	 */
-	void cut_patch(unsigned ilevel, unsigned xoff, unsigned yoff, unsigned zoff, unsigned nx, unsigned ny, unsigned nz, bool enforce_coarse_mean)
+	void cut_patch(unsigned ilevel, ptrdiff_t xoff, ptrdiff_t yoff, ptrdiff_t zoff, unsigned nx, unsigned ny, unsigned nz, bool enforce_coarse_mean)
 	{
-		unsigned dx, dy, dz, dxtop, dytop, dztop;
+		ptrdiff_t dx, dy, dz, dxtop, dytop, dztop;
 
 		dx = xoff - m_xoffabs[ilevel];
 		dy = yoff - m_yoffabs[ilevel];
@@ -1216,7 +1217,7 @@ public:
 	{
 		for (unsigned i = 0; i <= levelmax(); ++i)
 		{
-			unsigned n = 1 << i;
+			size_t n = size_t(1) << i;
 			if (m_pgrids[i]->size(0) == n &&
 					m_pgrids[i]->size(1) == n &&
 					m_pgrids[i]->size(2) == n)
@@ -1280,14 +1281,14 @@ class refinement_hierarchy
 	double rshift_[3];
 
 	//! calculates the greatest common divisor
-	int gcd(int a, int b) const
+	index_t gcd(index_t a, index_t b) const
 	{
 		return b == 0 ? a : gcd(b, a % b);
 	}
 
 	// calculates the cell shift in units of levelmin grid cells if there is an additional constraint to be
 	// congruent with another grid that partitions the same space in multiples of "base_unit"
-	int get_shift_unit(int base_unit, int levelmin) const
+	index_t get_shift_unit(index_t base_unit, int levelmin) const
 	{
 		/*int Lp = 0;
 		while( base_unit * (1<<Lp) < 1<<(levelmin+1) ){
@@ -1298,10 +1299,10 @@ class refinement_hierarchy
 		return std::max<int>( 1, (1<<(levelmin+1)) / (2*gcd(U,1<<(levelmin+1) )) );*/
 
 		int level_m = 0;
-		while (base_unit * (1 << level_m) < (1 << levelmin))
+		while (base_unit * (index_t(1) << level_m) < (index_t(1) << levelmin))
 			++level_m;
 
-		return std::max<int>(1, (1 << levelmin) / gcd(base_unit * (1 << level_m), (1 << levelmin)));
+		return std::max<index_t>(1, (index_t(1) << levelmin) / gcd(base_unit * (index_t(1) << level_m), (index_t(1) << levelmin)));
 	}
 
 public:
@@ -1367,7 +1368,7 @@ public:
 			lxref_ = {1.0, 1.0, 1.0};
 		}
 
-		unsigned ncoarse = 1 << levelmin_;
+		unsigned ncoarse = 1u << levelmin_;
 
 		//... determine shift
 
@@ -1378,8 +1379,8 @@ public:
 
 		if ((levelmin_ != levelmax_) && (!bnoshift || force_shift))
 		{
-			int random_base_grid_unit = cf.get_value_safe<int>("random", "base_unit", 1);
-			int shift_unit = get_shift_unit(random_base_grid_unit, levelmin_);
+			index_t random_base_grid_unit = cf.get_value_safe<int>("random", "base_unit", 1);
+			index_t shift_unit = get_shift_unit(random_base_grid_unit, levelmin_);
 			if (shift_unit != 1)
 			{
 				music::ilog.Print("volume can only be shifted by multiples of %d coarse cells.", shift_unit);
@@ -1444,21 +1445,22 @@ public:
 			return;
 
 		//... determine the position of the refinement region on the finest grid
-		int il, jl, kl, ir, jr, kr;
-		int nresmax = 1 << levelmax_;
+		// 64-bit absolute cell indices: 2^levelmax exceeds 2^31 beyond level 30
+		index_t il, jl, kl, ir, jr, kr;
+		index_t nresmax = index_t(1) << levelmax_;
 
-		il = (int)(x0ref_[0] * nresmax);
-		jl = (int)(x0ref_[1] * nresmax);
-		kl = (int)(x0ref_[2] * nresmax);
-		ir = (int)((x0ref_[0] + lxref_[0]) * nresmax); //+ 1.0);
-		jr = (int)((x0ref_[1] + lxref_[1]) * nresmax); //+ 1.0);
-		kr = (int)((x0ref_[2] + lxref_[2]) * nresmax); //+ 1.0);
+		il = (index_t)(x0ref_[0] * (double)nresmax);
+		jl = (index_t)(x0ref_[1] * (double)nresmax);
+		kl = (index_t)(x0ref_[2] * (double)nresmax);
+		ir = (index_t)((x0ref_[0] + lxref_[0]) * (double)nresmax); //+ 1.0);
+		jr = (index_t)((x0ref_[1] + lxref_[1]) * (double)nresmax); //+ 1.0);
+		kr = (index_t)((x0ref_[2] + lxref_[2]) * (double)nresmax); //+ 1.0);
 
 		//... align with coarser grids ...
 		if (align_top_)
 		{
 			//... require alignment with top grid
-			unsigned nref = 1 << (levelmax_ - levelmin_ + 1);
+			index_t nref = index_t(1) << (levelmax_ - levelmin_ + 1);
 
 			if (bhave_nref)
 			{
@@ -1471,35 +1473,36 @@ public:
 				}
 			}
 
-			il = (int)((double)il / nref) * nref;
-			jl = (int)((double)jl / nref) * nref;
-			kl = (int)((double)kl / nref) * nref;
+			// exact integer arithmetic (identical to the former double route for values < 2^31)
+			il = (il / nref) * nref;
+			jl = (jl / nref) * nref;
+			kl = (kl / nref) * nref;
 
-			int irr = (int)((double)ir / nref) * nref;
-			int jrr = (int)((double)jr / nref) * nref;
-			int krr = (int)((double)kr / nref) * nref;
+			index_t irr = (ir / nref) * nref;
+			index_t jrr = (jr / nref) * nref;
+			index_t krr = (kr / nref) * nref;
 
 			if (irr < ir)
-				ir = (int)((double)ir / nref + 1.0) * nref;
+				ir = (ir / nref + 1) * nref;
 			else
 				ir = irr;
 
 			if (jrr < jr)
-				jr = (int)((double)jr / nref + 1.0) * nref;
+				jr = (jr / nref + 1) * nref;
 			else
 				jr = jrr;
 
 			if (krr < kr)
-				kr = (int)((double)kr / nref + 1.0) * nref;
+				kr = (kr / nref + 1) * nref;
 			else
 				kr = krr;
 		}
 		else if (preserve_dims_)
 		{
 			//... require alignment with coarser grid
-			int alx = (xshift_[0] >= 0) - (xshift_[0] < 0);
-			int aly = (xshift_[1] >= 0) - (xshift_[1] < 0);
-			int alz = (xshift_[2] >= 0) - (xshift_[2] < 0);
+			index_t alx = (xshift_[0] >= 0) - (xshift_[0] < 0);
+			index_t aly = (xshift_[1] >= 0) - (xshift_[1] < 0);
+			index_t alz = (xshift_[2] >= 0) - (xshift_[2] < 0);
 			il += alx * (il % 2);
 			jl += aly * (jl % 2);
 			kl += alz * (kl % 2);
@@ -1510,7 +1513,7 @@ public:
 		else
 		{
 			//... require alignment with coarser grid
-			music::ilog.Print("- Internal refinement bounding box: [%d,%d]x[%d,%d]x[%d,%d]", il, ir, jl, jr, kl, kr);
+			music::ilog.Print("- Internal refinement bounding box: [%ld,%ld]x[%ld,%ld]x[%ld,%ld]", (long)il, (long)ir, (long)jl, (long)jr, (long)kl, (long)kr);
 
 			il -= il % gridding_unit_;
 			jl -= jl % gridding_unit_;
@@ -1556,7 +1559,7 @@ public:
 
 		if (il >= ir || jl >= jr || kl >= kr)
 		{
-			music::elog.Print("Internal refinement bounding box error: [%d,%d]x[%d,%d]x[%d,%d]", il, ir, jl, jr, kl, kr);
+			music::elog.Print("Internal refinement bounding box error: [%ld,%ld]x[%ld,%ld]x[%ld,%ld]", (long)il, (long)ir, (long)jl, (long)jr, (long)kl, (long)kr);
 			throw std::runtime_error("refinement_hierarchy: Internal refinement bounding box error 1");
 		}
 		//... determine offsets
@@ -1599,34 +1602,35 @@ public:
 		//... determine position of coarser grids
 		for (unsigned ilevel = levelmax_ - 1; ilevel > levelmin_; --ilevel)
 		{
-			il = (int)((double)il * 0.5 - padding_);
-			jl = (int)((double)jl * 0.5 - padding_);
-			kl = (int)((double)kl * 0.5 - padding_);
+			// (exact in double up to 2^53, i.e. levelmax <= 52)
+			il = (index_t)((double)il * 0.5 - padding_);
+			jl = (index_t)((double)jl * 0.5 - padding_);
+			kl = (index_t)((double)kl * 0.5 - padding_);
 
-			ir = (int)((double)ir * 0.5 + padding_);
-			jr = (int)((double)jr * 0.5 + padding_);
-			kr = (int)((double)kr * 0.5 + padding_);
+			ir = (index_t)((double)ir * 0.5 + padding_);
+			jr = (index_t)((double)jr * 0.5 + padding_);
+			kr = (index_t)((double)kr * 0.5 + padding_);
 
 			//... align with coarser grids ...
 			if (align_top_)
 			{
 				//... require alignment with top grid
-				unsigned nref = 1 << (ilevel - levelmin_);
+				index_t nref = index_t(1) << (ilevel - levelmin_);
 
-				il = (int)((double)il / nref) * nref;
-				jl = (int)((double)jl / nref) * nref;
-				kl = (int)((double)kl / nref) * nref;
+				il = (il / nref) * nref;
+				jl = (jl / nref) * nref;
+				kl = (kl / nref) * nref;
 
-				ir = (int)((double)ir / nref + 1.0) * nref;
-				jr = (int)((double)jr / nref + 1.0) * nref;
-				kr = (int)((double)kr / nref + 1.0) * nref;
+				ir = (ir / nref + 1) * nref;
+				jr = (jr / nref + 1) * nref;
+				kr = (kr / nref + 1) * nref;
 			}
 			else if (preserve_dims_)
 			{
 				//... require alignment with coarser grid
-				int alx = (xshift_[0] >= 0) - (xshift_[0] < 0);
-				int aly = (xshift_[1] >= 0) - (xshift_[1] < 0);
-				int alz = (xshift_[2] >= 0) - (xshift_[2] < 0);
+				index_t alx = (xshift_[0] >= 0) - (xshift_[0] < 0);
+				index_t aly = (xshift_[1] >= 0) - (xshift_[1] < 0);
+				index_t alz = (xshift_[2] >= 0) - (xshift_[2] < 0);
 				il += alx * (il % 2);
 				jl += aly * (jl % 2);
 				kl += alz * (kl % 2);
@@ -1650,7 +1654,7 @@ public:
 			if (blocking_factor_)
 			{
 				unsigned coarse_block = 2 * blocking_factor_;
-				int nres = 1 << ilevel;
+				index_t nres = index_t(1) << ilevel;
 				il -= il % coarse_block;
 				jl -= jl % coarse_block;
 				kl -= kl % coarse_block;
@@ -1661,7 +1665,7 @@ public:
 
 			if (il >= ir || jl >= jr || kl >= kr || il < 0 || jl < 0 || kl < 0)
 			{
-				music::elog.Print("Internal refinement bounding box error: [%d,%d]x[%d,%d]x[%d,%d], level=%d", il, ir, jl, jr, kl, kr, ilevel);
+				music::elog.Print("Internal refinement bounding box error: [%ld,%ld]x[%ld,%ld]x[%ld,%ld], level=%d", (long)il, (long)ir, (long)jl, (long)jr, (long)kl, (long)kr, ilevel);
 				throw std::runtime_error("refinement_hierarchy: Internal refinement bounding box error 2");
 			}
 			absoffsets_[ilevel] = {il, jl, kl};
@@ -1708,7 +1712,7 @@ public:
 
 		for (unsigned ilevel = levelmin_ + 1; ilevel <= levelmax_; ++ilevel)
 		{
-			double h = 1.0 / (1ul << ilevel);
+			double h = 1.0 / (double)(1ull << ilevel);
 
 			x0_[ilevel] = h * (double)absoffsets_[ilevel][0];
 			y0_[ilevel] = h * (double)absoffsets_[ilevel][1];
@@ -1778,11 +1782,11 @@ public:
 	 * @param oaz new z-offset in units fine grid units
 
 	 */
-	void adjust_level(unsigned ilevel, int nx, int ny, int nz, int oax, int oay, int oaz)
+	void adjust_level(unsigned ilevel, int nx, int ny, int nz, index_t oax, index_t oay, index_t oaz)
 	{
-		double h = 1.0 / (1 << ilevel);
+		double h = 1.0 / (double)(1ull << ilevel);
 
-		int dx, dy, dz;
+		index_t dx, dy, dz;
 
 		dx = absoffsets_[ilevel][0] - oax;
 		dy = absoffsets_[ilevel][1] - oay;
@@ -1825,7 +1829,7 @@ public:
 
 		for (unsigned i = 0; i <= levelmax(); ++i)
 		{
-			unsigned n = 1 << i;
+			index_t n = index_t(1) << i;
 
 			if (absoffsets_[i] == index3_t({0, 0, 0}) && len_[i] == index3_t({n, n, n}))
 			{

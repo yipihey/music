@@ -178,8 +178,8 @@ public:
 	template <typename m1, typename m2>
 	inline void prolong(m1 &V, m2 &v, int oxc, int oyc, int ozc, int oxf, int oyf, int ozf, int R) const
 	{
-		int N = 1 << R;
-		int Nl = -N / 2 + 1; //, Nr=N/2;
+		long N = 1l << R;
+		long Nl = -N / 2 + 1; //, Nr=N/2;
 		double dx = 1.0 / (double)N;
 		int nx = v.size(0), ny = v.size(1), nz = v.size(2);
 		double finemean = 0.0, coarsemean = 0.0;
@@ -233,8 +233,8 @@ public:
 	template <typename m1, typename m2>
 	inline void prolong_add(m1 &V, m2 &v, int oxc, int oyc, int ozc, int oxf, int oyf, int ozf, int R) const
 	{
-		int N = 1 << R;
-		int Nl = -N / 2 + 1; //, Nr=N/2;
+		long N = 1l << R;
+		long Nl = -N / 2 + 1; //, Nr=N/2;
 		double dx = 1.0 / (double)N;
 
 		int nx = v.size(0), ny = v.size(1), nz = v.size(2);

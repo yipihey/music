@@ -155,7 +155,7 @@ public:
 			      }
 			  }
 
-		double h = 1.0/(1<<levelmin_);
+		double h = 1.0/(double)(1ull<<levelmin_);
 		double shift[3];
 		shift[0] = -(double)cf_.get_value<int>( "setup", "shift_x" )*h;
 		shift[1] = -(double)cf_.get_value<int>( "setup", "shift_y" )*h;

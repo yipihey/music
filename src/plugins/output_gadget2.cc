@@ -1078,7 +1078,7 @@ public:
 
 		if (shift_halfcell_)
 		{
-			double h = 1.0 / (1 << (levelmin_ + 1));
+			double h = 1.0 / (double)(1ull << (levelmin_ + 1));
 			shift = new double[3];
 			shift[0] = shift[1] = shift[2] = -h;
 		}
@@ -1300,7 +1300,7 @@ public:
 
 		if (shift_halfcell_)
 		{
-			double h = 1.0 / (1 << (levelmin_ + 1));
+			double h = 1.0 / (double)(1ull << (levelmin_ + 1));
 			shift = new double[3];
 			shift[0] = shift[1] = shift[2] = -h;
 		}

@@ -174,7 +174,7 @@ protected:
 
 			//... offset_abs is in units of the current level cell size
 
-			double rfac = 1.0 / (1 << (ilevel - levelmin_));
+			double rfac = 1.0 / (double)(1ull << (ilevel - levelmin_));
 
 			ph.top_grid_start.push_back((int)(gh.offset_abs(ilevel, 0) * rfac));
 			ph.top_grid_start.push_back((int)(gh.offset_abs(ilevel, 1) * rfac));
@@ -282,7 +282,7 @@ protected:
 
 			//... offset_abs is in units of the current level cell size
 
-			double rfac = 1.0 / (1 << (ilevel - levelmin_));
+			double rfac = 1.0 / (double)(1ull << (ilevel - levelmin_));
 
 			ph.top_grid_start.push_back((int)(gh.offset_abs(ilevel, 0) * rfac));
 			ph.top_grid_start.push_back((int)(gh.offset_abs(ilevel, 1) * rfac));
@@ -424,7 +424,7 @@ public:
 		//... only for additionally refined grids
 		for (unsigned ilevel = 0; ilevel < levelmax_ - levelmin_; ++ilevel)
 		{
-			double h = 1.0 / (1 << (levelmin_ + 1 + ilevel));
+			double h = 1.0 / (double)(1ull << (levelmin_ + 1 + ilevel));
 
 			ofs
 
@@ -448,7 +448,7 @@ public:
 
 		if (levelmin_ != levelmax_)
 		{
-			double h = 1.0 / (1 << levelmax_);
+			double h = 1.0 / (double)(1ull << levelmax_);
 
 			double cen[3], le[3], re[3];
 			for (int i = 0; i < 3; i++)
@@ -518,7 +518,7 @@ public:
 							}
 						}
 
-		double h = 1.0 / (1 << levelmin_);
+		double h = 1.0 / (double)(1ull << levelmin_);
 		double shift[3];
 		shift[0] = -(double)cf_.get_value<int>("setup", "shift_x") * h;
 		shift[1] = -(double)cf_.get_value<int>("setup", "shift_y") * h;

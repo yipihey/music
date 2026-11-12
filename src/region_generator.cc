@@ -129,9 +129,9 @@ public:
                 }
                 bhave_nref_ = true;
 
-                lxref_[0] = lnref_[0] * 1.0 / (double)(1 << levelmax_);
-                lxref_[1] = lnref_[1] * 1.0 / (double)(1 << levelmax_);
-                lxref_[2] = lnref_[2] * 1.0 / (double)(1 << levelmax_);
+                lxref_[0] = lnref_[0] * 1.0 / (double)(1ull << levelmax_);
+                lxref_[1] = lnref_[1] * 1.0 / (double)(1ull << levelmax_);
+                lxref_[2] = lnref_[2] * 1.0 / (double)(1ull << levelmax_);
             }
 
             if (pcf_->contains_key("setup", "ref_center"))
