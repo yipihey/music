@@ -62,7 +62,7 @@ void perform(kernel *pk, void *pd, bool shift, bool fix, bool flip)
 		double boxlength = pk->pcf_->get_value<double>("setup", "boxlength");
 		double stagfact = pk->pcf_->get_value_safe<double>("setup", "baryon_staggering", 0.5);
 		int lmax = pk->pcf_->get_value<int>("setup", "levelmax");
-		double dxmax = boxlength / (1 << lmax);
+		double dxmax = boxlength / (1ull << lmax);
 		double dxcur = cparam_.lx / cparam_.nx;
 		//std::cerr << "Performing staggering shift for SPH\n";
 		music::ulog.Print("Performing staggering shift for SPH");
@@ -145,13 +145,28 @@ void perform(kernel *pk, void *pd, bool shift, bool fix, bool flip)
 	FFTW_API(destroy_plan)(iplan);
 
 	// set the DC mode here to avoid a possible truncation error in single precision
+	//
+	// NOTE (deep zooms): `mean` = (sum of white noise) * fftnorm / N carries no transfer function and scales as
+	// 1/sqrt(patch volume), i.e. it explodes for tiny patches (1e5 at 0.7 pc/h, many orders larger at the
+	// free-streaming scale), while the convolved field is O(0.01..1). Worse, the loop below runs over the first
+	// nx*ny*nz entries of the in-place r2c layout, whose rows are padded to nzp = 2*(nz/2+1): the constant lands
+	// on the wrong cells (a step of height `mean` after the later mean subtraction). Harmless for ordinary boxes
+	// (mean ~ 1e-9), destroys every level finer than ~22 for a 100 Mpc/h universe. For levelmax > 30 the default
+	// is therefore to skip it ([setup] dc_fix = yes; default yes if levelmax > 30 or boxlength < 1e-3 Mpc/h); it is overwritten by the Fourier splicing / mean
+	// subtraction anyway. levelmax <= 30 defaults to the historic behaviour (bit-identical output).
 	{
-		size_t nelem = (size_t)cparam_.nx * (size_t)cparam_.ny * (size_t)cparam_.nz;
-		real_t mean = dcmode.real() * fftnorm / (real_t)nelem;
+		int lmax_dc = pk->pcf_->get_value<int>("setup", "levelmax");
+		double box_dc = pk->pcf_->get_value<double>("setup", "boxlength");
+		bool dc_fix = pk->pcf_->get_value_safe<bool>("setup", "dc_fix", (lmax_dc > 30) || (box_dc < 1e-3));
+		if (!dc_fix)
+		{
+			size_t nelem = (size_t)cparam_.nx * (size_t)cparam_.ny * (size_t)cparam_.nz;
+			real_t mean = dcmode.real() * fftnorm / (real_t)nelem;
 
 #pragma omp parallel for
-		for (size_t i = 0; i < nelem; ++i)
-			data[i] += mean;
+			for (size_t i = 0; i < nelem; ++i)
+				data[i] += mean;
+		}
 	}
 }
 
@@ -197,9 +212,9 @@ public:
 			cparam_.ny = prefh_->size(ilevel, 1);
 			cparam_.nz = prefh_->size(ilevel, 2);
 
-			cparam_.lx = (double)cparam_.nx / (double)(1 << ilevel) * boxlength_;
-			cparam_.ly = (double)cparam_.ny / (double)(1 << ilevel) * boxlength_;
-			cparam_.lz = (double)cparam_.nz / (double)(1 << ilevel) * boxlength_;
+			cparam_.lx = (double)cparam_.nx / (double)(1ull << ilevel) * boxlength_;
+			cparam_.ly = (double)cparam_.ny / (double)(1ull << ilevel) * boxlength_;
+			cparam_.lz = (double)cparam_.nz / (double)(1ull << ilevel) * boxlength_;
 
 			patchlength_ = cparam_.lx;
 			kfac_ = 2.0 * M_PI / patchlength_;
@@ -217,9 +232,9 @@ public:
 				cparam_.nz = prefh_->size(ilevel, 2) + 2*prefh_->get_margin();
 			}
 
-			cparam_.lx = (double)cparam_.nx / (double)(1 << ilevel) * boxlength_;
-			cparam_.ly = (double)cparam_.ny / (double)(1 << ilevel) * boxlength_;
-			cparam_.lz = (double)cparam_.nz / (double)(1 << ilevel) * boxlength_;
+			cparam_.lx = (double)cparam_.nx / (double)(1ull << ilevel) * boxlength_;
+			cparam_.ly = (double)cparam_.ny / (double)(1ull << ilevel) * boxlength_;
+			cparam_.lz = (double)cparam_.nz / (double)(1ull << ilevel) * boxlength_;
 
 			patchlength_ = cparam_.lx;
 			kfac_ = 2.0 * M_PI / patchlength_;
