@@ -25,7 +25,9 @@
 set -euo pipefail
 
 ROOT="${1:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
-BUILD="$ROOT/build"
+BUILD="${MUSIC_BUILD_DIR:-$ROOT/build}"   # override to keep production build/ untouched
+# FETCHCONTENT_SOURCE_DIR_CLASS: reuse an already-fetched CLASS checkout (no network)
+CLASS_SRC="${MUSIC_CLASS_SRC:-}"
 NPROC="$(nproc)"
 
 # gcc-toolset (RHEL/CentOS devtoolset); harmless if already on PATH.
@@ -39,7 +41,7 @@ echo "   root = $ROOT"
 PANPHASIA="${MUSIC_PANPHASIA:-ON}"
 
 # ── stage 1: configure + build MUSIC with CLASS + PANPHASIA, PIC (not PIE) ────────
-cmake -B "$BUILD" -S "$ROOT" -G "Unix Makefiles" \
+cmake -B "$BUILD" -S "$ROOT" -G "Unix Makefiles" ${CLASS_SRC:+-DFETCHCONTENT_SOURCE_DIR_CLASS=$CLASS_SRC} \
   -DCMAKE_BUILD_TYPE=Release \
   -DENABLE_CLASS=ON -DENABLE_PANPHASIA=$PANPHASIA \
   -DCODE_PRECISION=DOUBLE \
