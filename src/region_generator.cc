@@ -110,7 +110,7 @@ public:
             if (pcf_->contains_key("setup", "ref_extent"))
             {
                 temp = pcf_->get_value<std::string>("setup", "ref_extent");
-                std::remove_if(temp.begin(), temp.end(), isspace);
+                temp.erase(std::remove_if(temp.begin(), temp.end(), ::isspace), temp.end());
                 if (sscanf(temp.c_str(), "%lf,%lf,%lf", &lxref_[0], &lxref_[1], &lxref_[2]) != 3)
                 {
                     music::elog.Print("Error parsing triple for ref_extent");
@@ -121,7 +121,7 @@ public:
             else if (pcf_->contains_key("setup", "ref_dims"))
             {
                 temp = pcf_->get_value<std::string>("setup", "ref_dims");
-                std::remove_if(temp.begin(), temp.end(), isspace);
+                temp.erase(std::remove_if(temp.begin(), temp.end(), ::isspace), temp.end());
                 if (sscanf(temp.c_str(), "%lu,%lu,%lu", &lnref_[0], &lnref_[1], &lnref_[2]) != 3)
                 {
                     music::elog.Print("Error parsing triple for ref_dims");
@@ -137,7 +137,7 @@ public:
             if (pcf_->contains_key("setup", "ref_center"))
             {
                 temp = pcf_->get_value<std::string>("setup", "ref_center");
-                std::remove_if(temp.begin(), temp.end(), isspace);
+                temp.erase(std::remove_if(temp.begin(), temp.end(), ::isspace), temp.end());
                 if (sscanf(temp.c_str(), "%lf,%lf,%lf", &xcref_[0], &xcref_[1], &xcref_[2]) != 3)
                 {
                     music::elog.Print("Error parsing triple for ref_center");
@@ -150,7 +150,7 @@ public:
             else if (pcf_->contains_key("setup", "ref_offset"))
             {
                 temp = pcf_->get_value<std::string>("setup", "ref_offset");
-                std::remove_if(temp.begin(), temp.end(), isspace);
+                temp.erase(std::remove_if(temp.begin(), temp.end(), ::isspace), temp.end());
                 if (sscanf(temp.c_str(), "%lf,%lf,%lf", &x0ref_[0], &x0ref_[1], &x0ref_[2]) != 3)
                 {
                     music::elog.Print("Error parsing triple for ref_offset");
