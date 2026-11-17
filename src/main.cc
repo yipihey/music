@@ -519,6 +519,29 @@ int music_run_config(config_file &cf, const std::string &cfname)
 	rh_TF.output_log();
 
 	//------------------------------------------------------------------------------
+	//... Vespa IC-fast: [setup] density_only = yes  -> compute and write only DM_rho (identical to the 1LPT density), no Poisson / displacements / velocities
+	//...                [setup] levelmax_density = l -> keep the grid structure built for the full levelmax but generate (and write) levels <= l only;
+	//...                levels <= l are bit-identical to the full run for l <= levelmax - 2 (the full run restricts only its finest level onto levelmax - 1)
+	//------------------------------------------------------------------------------
+	const bool density_only = cf.get_value_safe<bool>("setup", "density_only", false);
+	const unsigned levelmax_full = rh_Poisson.levelmax();
+	const unsigned levelmax_density = cf.get_value_safe<unsigned>("setup", "levelmax_density", levelmax_full);
+	const bool truncated = levelmax_density < levelmax_full;
+	if (truncated)
+	{
+		if (!density_only)
+			throw std::runtime_error("levelmax_density < levelmax requires density_only = yes");
+		if (levelmax_density + 2 > levelmax_full)
+			music::wlog.Print("levelmax_density = %d > levelmax - 2: level %d differs from the full run (finest-level restriction)", levelmax_density, levelmax_density);
+		rh_Poisson.truncate_levelmax(levelmax_density);
+		rh_TF.truncate_levelmax(levelmax_density);
+		char tmp[32];
+		snprintf(tmp, 32, "%u", levelmax_density);
+		cf.insert_value("setup", "levelmax", tmp);
+		music::ilog.Print("- levelmax_density = %d: generating levels %d..%d of the levelmax-%d hierarchy", levelmax_density, rh_Poisson.levelmin(), levelmax_density, levelmax_full);
+	}
+
+	//------------------------------------------------------------------------------
 	//... initialize the output plug-in
 	//------------------------------------------------------------------------------
 	std::string outformat, outfname;
@@ -583,7 +606,25 @@ int music_run_config(config_file &cf, const std::string &cfname)
 	bool bfatal = false;
 	try
 	{
-		if (!do_2LPT)
+		if (density_only)
+		{
+			//... exactly the density part of the 1LPT branch below
+			music::ilog << "===============================================================================" << std::endl;
+			music::ilog << "   COMPUTING DARK MATTER DENSITY (density_only)\n";
+			music::ilog << "-------------------------------------------------------------------------------" << std::endl;
+			grid_hierarchy f(nbnd);
+			tf_type my_tf_type = delta_cdm;
+			if (!do_baryons)
+				my_tf_type = delta_matter;
+			GenerateDensityHierarchy(cf, the_cosmo_calc.get(), my_tf_type, rh_TF, rand, f, false, false);
+			coarsen_density(rh_Poisson, f, use_fourier_coarsening, !truncated);
+			f.add_refinement_mask(rh_Poisson.get_coord_shift());
+			normalize_density(f);
+			music::ulog.Print("Writing CDM data");
+			the_output_plugin->write_dm_mass(f);
+			the_output_plugin->write_dm_density(f);
+		}
+		else if (!do_2LPT)
 		{
 			music::ulog.Print("Entering 1LPT branch");
 

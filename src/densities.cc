@@ -452,11 +452,18 @@ void normalize_density(grid_hierarchy &delta)
 		ny = delta.get_grid(levelmin)->size(1);
 		nz = delta.get_grid(levelmin)->size(2);
 
-#pragma omp parallel for reduction(+ : sum)
+		// (Vespa IC-fast: deterministic reduction, per-plane partial sums summed in order)
+		std::vector<long double> part(nx, 0.0L);
+#pragma omp parallel for
 		for (int ix = 0; ix < (int)nx; ++ix)
+		{
+			long double s = 0.0L;
 			for (size_t iy = 0; iy < ny; ++iy)
 				for (size_t iz = 0; iz < nz; ++iz)
-					sum += (*delta.get_grid(levelmin))(ix, iy, iz);
+					s += (*delta.get_grid(levelmin))(ix, iy, iz);
+			part[ix] = s;
+		}
+		for (size_t ix = 0; ix < nx; ++ix) sum += part[ix];
 
 		sum /= (double)(nx * ny * nz);
 	}
@@ -492,11 +499,18 @@ void normalize_levelmin_density(grid_hierarchy &delta)
 		ny = delta.get_grid(levelmin)->size(1);
 		nz = delta.get_grid(levelmin)->size(2);
 
-#pragma omp parallel for reduction(+ : sum)
+		// (Vespa IC-fast: deterministic reduction, per-plane partial sums summed in order)
+		std::vector<long double> part(nx, 0.0L);
+#pragma omp parallel for
 		for (int ix = 0; ix < (int)nx; ++ix)
+		{
+			long double s = 0.0L;
 			for (size_t iy = 0; iy < ny; ++iy)
 				for (size_t iz = 0; iz < nz; ++iz)
-					sum += (*delta.get_grid(levelmin))(ix, iy, iz);
+					s += (*delta.get_grid(levelmin))(ix, iy, iz);
+			part[ix] = s;
+		}
+		for (size_t ix = 0; ix < nx; ++ix) sum += part[ix];
 
 		sum /= (double)(nx * ny * nz);
 	}
@@ -518,7 +532,7 @@ void normalize_levelmin_density(grid_hierarchy &delta)
 }
 
 
-void coarsen_density(const refinement_hierarchy &rh, GridHierarchy<real_t> &u, bool bfourier_coarsening )
+void coarsen_density(const refinement_hierarchy &rh, GridHierarchy<real_t> &u, bool bfourier_coarsening, bool restrict_finest )
 {
 	const unsigned levelmin_TF = u.levelmin();
 
@@ -529,7 +543,8 @@ void coarsen_density(const refinement_hierarchy &rh, GridHierarchy<real_t> &u, b
 	}
 	else
 	{
-		mg_straight().restrict(*(u.get_grid(u.levelmax())), *(u.get_grid(u.levelmax() - 1)));
+		if (restrict_finest) // false for a hierarchy truncated by levelmax_density: the full run restricts only ITS finest level, which is not kept
+			mg_straight().restrict(*(u.get_grid(u.levelmax())), *(u.get_grid(u.levelmax() - 1)));
 		for (int i = levelmin_TF; i >= (int)rh.levelmin(); --i)
 			mg_straight().restrict(*(u.get_grid(i)), *(u.get_grid(i - 1)));
 	}

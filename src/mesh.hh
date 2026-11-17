@@ -20,6 +20,9 @@
 #include <iostream>
 #include <iomanip>
 #include <vector>
+#include <sstream>
+#include <algorithm>
+#include <cctype>
 #include <stdexcept>
 #include <algorithm>
 #include <math.h>
@@ -1124,15 +1127,24 @@ public:
     [[maybe_unused]] size_t coarsecount = 0, finecount = 0;
 
     //... copy data
-		#pragma omp parallel for reduction(+:finesum,finecount) collapse(3)
-    for( unsigned i=0; i<nx; ++i )
-      for( unsigned j=0; j<ny; ++j )
-				for( unsigned k=0; k<nz; ++k )
-				{
-					(*mnew)(i,j,k) = (*m_pgrids[ilevel])(i+dx,j+dy,k+dz);
-					finesum += (*mnew)(i,j,k);
-					finecount++;
-				}
+		//... (Vespa IC-fast: deterministic reduction -- per-plane partial sums, summed in plane order; was an OpenMP reduction whose order varies run to run)
+		{
+			std::vector<double> part(nx, 0.0);
+			#pragma omp parallel for
+			for( unsigned i=0; i<nx; ++i )
+			{
+				double s = 0.0;
+				for( unsigned j=0; j<ny; ++j )
+					for( unsigned k=0; k<nz; ++k )
+					{
+						(*mnew)(i,j,k) = (*m_pgrids[ilevel])(i+dx,j+dy,k+dz);
+						s += (*mnew)(i,j,k);
+					}
+				part[i] = s;
+			}
+			for( unsigned i=0; i<nx; ++i ) finesum += part[i];
+			finecount = (size_t)nx * ny * nz;
+		}
 
 		//... replace in hierarchy
 		delete m_pgrids[ilevel];
@@ -1159,14 +1171,20 @@ public:
 				int oy = m_pgrids[ilevel]->offset(1);
 				int oz = m_pgrids[ilevel]->offset(2);
 
-				#pragma omp parallel for reduction(+:coarsesum,coarsecount) collapse(3)
-				for (unsigned i = 0; i < nx / 2; ++i)
-					for (unsigned j = 0; j < ny / 2; ++j)
-						for (unsigned k = 0; k < nz / 2; ++k)
-						{
-							coarsesum += (*m_pgrids[ilevel - 1])(i + ox, j + oy, k + oz);
-							coarsecount++;
-						}
+				{
+					std::vector<double> part(nx / 2, 0.0);
+					#pragma omp parallel for
+					for (unsigned i = 0; i < nx / 2; ++i)
+					{
+						double s = 0.0;
+						for (unsigned j = 0; j < ny / 2; ++j)
+							for (unsigned k = 0; k < nz / 2; ++k)
+								s += (*m_pgrids[ilevel - 1])(i + ox, j + oy, k + oz);
+						part[i] = s;
+					}
+					for (unsigned i = 0; i < nx / 2; ++i) coarsesum += part[i];
+					coarsecount = (size_t)(nx / 2) * (ny / 2) * (nz / 2);
+				}
 
 				coarsesum /= (double)coarsecount;
 				finesum /= (double)finecount;
@@ -1187,14 +1205,20 @@ public:
 				int oy = m_pgrids[ilevel]->offset(1);
 				int oz = m_pgrids[ilevel]->offset(2);
 
-				#pragma omp parallel for reduction(+:coarsesum,coarsecount) collapse(3)
-				for (unsigned i = 0; i < nx / 2; ++i)
-					for (unsigned j = 0; j < ny / 2; ++j)
-						for (unsigned k = 0; k < nz / 2; ++k)
-						{
-							coarsesum += (*m_pgrids[ilevel - 1])(i + ox, j + oy, k + oz);
-							coarsecount++;
-						}
+				{
+					std::vector<double> part(nx / 2, 0.0);
+					#pragma omp parallel for
+					for (unsigned i = 0; i < nx / 2; ++i)
+					{
+						double s = 0.0;
+						for (unsigned j = 0; j < ny / 2; ++j)
+							for (unsigned k = 0; k < nz / 2; ++k)
+								s += (*m_pgrids[ilevel - 1])(i + ox, j + oy, k + oz);
+						part[i] = s;
+					}
+					for (unsigned i = 0; i < nx / 2; ++i) coarsesum += part[i];
+					coarsecount = (size_t)(nx / 2) * (ny / 2) * (nz / 2);
+				}
 
 				coarsesum /= (double)coarsecount;
 				finesum /= (double)finecount;
@@ -1599,17 +1623,43 @@ public:
 
 		padding_ = cf_.get_value_safe<unsigned>("setup", "padding", 8);
 
+		//... [setup] padding_per_level = p(levelmin+1), ..., p(levelmax-1)  (optional, Vespa IC-fast): the padding of level l
+		//    (coarse cells of level l around the footprint of level l+1); missing / empty -> the global `padding` for every level
+		std::vector<unsigned> padlev(levelmax_ + 1, padding_);
+		{
+			std::string spl = cf_.get_value_safe<std::string>("setup", "padding_per_level", "");
+			spl.erase(std::remove_if(spl.begin(), spl.end(), [](unsigned char c) { return std::isspace(c); }), spl.end());
+			if (!spl.empty())
+			{
+				std::vector<unsigned> vals;
+				std::stringstream ss(spl);
+				std::string tok;
+				while (std::getline(ss, tok, ','))
+					if (!tok.empty())
+						vals.push_back((unsigned)std::stoul(tok));
+				if (vals.size() != (size_t)(levelmax_ - levelmin_ - 1))
+				{
+					music::elog.Print("padding_per_level has %d entries, need levelmax-levelmin-1 = %d (levels %d..%d)", (int)vals.size(), (int)(levelmax_ - levelmin_ - 1), levelmin_ + 1, levelmax_ - 1);
+					throw std::runtime_error("refinement_hierarchy: padding_per_level has the wrong number of entries");
+				}
+				for (unsigned ilevel = levelmin_ + 1; ilevel < levelmax_; ++ilevel)
+					padlev[ilevel] = vals[ilevel - levelmin_ - 1];
+				music::ilog.Print("- per-level padding (levels %d..%d): %s", levelmin_ + 1, levelmax_ - 1, spl.c_str());
+			}
+		}
+
 		//... determine position of coarser grids
 		for (unsigned ilevel = levelmax_ - 1; ilevel > levelmin_; --ilevel)
 		{
+			const double pad_l = (double)padlev[ilevel];
 			// (exact in double up to 2^53, i.e. levelmax <= 52)
-			il = (index_t)((double)il * 0.5 - padding_);
-			jl = (index_t)((double)jl * 0.5 - padding_);
-			kl = (index_t)((double)kl * 0.5 - padding_);
+			il = (index_t)((double)il * 0.5 - pad_l);
+			jl = (index_t)((double)jl * 0.5 - pad_l);
+			kl = (index_t)((double)kl * 0.5 - pad_l);
 
-			ir = (index_t)((double)ir * 0.5 + padding_);
-			jr = (index_t)((double)jr * 0.5 + padding_);
-			kr = (index_t)((double)kr * 0.5 + padding_);
+			ir = (index_t)((double)ir * 0.5 + pad_l);
+			jr = (index_t)((double)jr * 0.5 + pad_l);
+			kr = (index_t)((double)kr * 0.5 + pad_l);
 
 			//... align with coarser grids ...
 			if (align_top_)
@@ -1869,6 +1919,14 @@ public:
 	unsigned levelmax(void) const
 	{
 		return levelmax_;
+	}
+
+	//! drop all levels above `lnew` (Vespa IC-fast `levelmax_density`): the geometry of levels <= lnew is the one built for the full hierarchy
+	void truncate_levelmax(unsigned lnew)
+	{
+		if (lnew < levelmin_ || lnew > levelmax_)
+			throw std::runtime_error("refinement_hierarchy::truncate_levelmax: level out of range");
+		levelmax_ = lnew;
 	}
 
 	//! get the total shift of the coordinate system in units of coarse cells
