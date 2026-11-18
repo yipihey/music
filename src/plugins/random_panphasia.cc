@@ -87,6 +87,7 @@ private:
 protected:
   std::string descriptor_string_;
   int num_threads_;
+  int cell_threads_; //!< (Vespa IC-fast 4) OpenMP team of the two PANPHASIA cell-evaluation loops ([execution] panphasia_cell_threads, default = omp_get_max_threads())
   int levelmin_, levelmin_final_, levelmax_, ngrid_;
   bool incongruent_fields_;
   double inter_grid_phase_adjustment_;
@@ -170,6 +171,15 @@ public:
 #else
     num_threads_ = 1;
 #endif
+    // (Vespa IC-fast 4) the cell evaluation scales linearly to 64 threads while FFTW and the build loops are fastest at 32 (IC_fast3.md): a separate team
+    // size for the two cell loops only.  Every cell's properties depend only on its coordinates, so the noise does not depend on either thread count.
+    cell_threads_ = pcf_->get_value_safe<int>("execution", "panphasia_cell_threads", 0);
+    if (cell_threads_ <= 0)
+      cell_threads_ = num_threads_;
+#ifndef _OPENMP
+    cell_threads_ = 1;
+#endif
+    num_threads_ = std::max(num_threads_, cell_threads_);
 
     // create independent state descriptions for each thread
     lstate = new pan_state_[num_threads_];
@@ -206,7 +216,7 @@ public:
     }
 
     clear_panphasia_thread_states();
-    music::ilog.Print("PANPHASIA: running with %d threads", num_threads_);
+    music::ilog.Print("PANPHASIA: running with %d threads (cell evaluation: %d)", num_threads_, cell_threads_);
 
     // if ngrid is not a multiple of i_base, then we need to enlarge and then sample down
     ngrid_ = 1 << levelmin_;
@@ -361,7 +371,7 @@ void RNG_panphasia::fill_grid(int level, DensityGrid<real_t> &R)
   double t1 = get_wtime();
   double tp = t1;
 
-#pragma omp parallel
+#pragma omp parallel num_threads(cell_threads_)
   {
 #ifdef _OPENMP
     const int mythread = omp_get_thread_num();
@@ -556,7 +566,7 @@ void RNG_panphasia::fill_grid(int level, DensityGrid<real_t> &R)
   // Process Panphasia values: p000, p001, p010, p100 and indep field
   //****************************************************************
 
-#pragma omp parallel
+#pragma omp parallel num_threads(cell_threads_)
   {
 #ifdef _OPENMP
     const int mythread = omp_get_thread_num();
