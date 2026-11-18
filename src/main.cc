@@ -649,6 +649,57 @@ int music_run_config(config_file &cf, const std::string &cfname)
 				t1 = get_wtime(); music_timer_add("write", t1 - t0); t0 = t1;
 				std::ofstream(fname + ".done") << "done\n";
 			};
+			const std::string noise_dir = cf.get_value_safe<std::string>("setup", "noise_dump", "");
+			if (cf.get_value_safe<bool>("setup", "noise_only", false))
+			{
+				//... (Vespa IC-fast 2) white noise only, for the device convolution in Julia (ZoomLPT musicconv.jl): meta.txt (both grid structures),
+				//... the kernel tables of both transfer functions (tf1.bin, tf2.bin), then noise_LXX.bin (+ .done) level by level as generated.
+				if (noise_dir.empty())
+					throw std::runtime_error("noise_only = yes needs [setup] noise_dump = <dir>");
+				const double L = cf.get_value<double>("setup", "boxlength");
+				const double kmin = M_PI / L, kmax = 1.01 * sqrt(3.0) * M_PI * (double)(1ull << rh_TF.levelmax()) / L;
+				const size_t ntab = cf.get_value_safe<size_t>("setup", "noise_tf_nodes", 1u << 21);
+				dump_tf_table(the_cosmo_calc.get(), my_tf_type, noise_dir + "/tf1.bin", kmin, kmax, ntab);
+				std::unique_ptr<cosmology::calculator> calc2;
+				if (!tf2_file.empty())
+				{
+					config_file cf2(cf);
+					cf2.insert_value("cosmology", "transfer_file", tf2_file);
+					cf2.insert_value("cosmology", "sigma_8", cf.get_value<std::string>("setup", "density_tf2_sigma8"));
+					calc2 = std::make_unique<cosmology::calculator>(cf2);
+					dump_tf_table(calc2.get(), my_tf_type, noise_dir + "/tf2.bin", kmin, kmax, ntab);
+				}
+				{
+					std::ofstream m(noise_dir + "/meta.txt");
+					m << "levelmin " << rh_TF.levelmin() << "\nlevelmax " << rh_TF.levelmax() << "\nboxlength " << std::setprecision(17) << L << "\nmargin " << rh_TF.get_margin() << "\n";
+					m << "# level  TF: offset(3) offset_abs(3) size(3)  Poisson: offset(3) offset_abs(3) size(3)\n";
+					for (unsigned l = rh_TF.levelmin(); l <= rh_TF.levelmax(); ++l)
+					{
+						m << "L " << l;
+						for (int d = 0; d < 3; ++d) m << " " << rh_TF.offset(l, d);
+						for (int d = 0; d < 3; ++d) m << " " << rh_TF.offset_abs(l, d);
+						for (int d = 0; d < 3; ++d) m << " " << rh_TF.size(l, d);
+						for (int d = 0; d < 3; ++d) m << " " << rh_Poisson.offset(l, d);
+						for (int d = 0; d < 3; ++d) m << " " << rh_Poisson.offset_abs(l, d);
+						for (int d = 0; d < 3; ++d) m << " " << rh_Poisson.size(l, d);
+						m << "\n";
+					}
+				}
+				std::ofstream(noise_dir + "/meta.done") << "done\n";
+				nc.dump_dir = noise_dir;
+				nc.noise_only = true;
+				nc.mode = noise_cache::off;
+				grid_hierarchy f(nbnd);
+				double t0 = get_wtime();
+				GenerateDensityHierarchy(cf, the_cosmo_calc.get(), my_tf_type, rh_TF, rand, f, false, false, &nc);
+				music_timer_add("noise_only", get_wtime() - t0);
+				std::ofstream(noise_dir + "/noise.done") << "done\n";
+				music_timer_report();
+			}
+			else
+			{
+			if (!noise_dir.empty())
+				nc.dump_dir = noise_dir;
 			density_pass(cf, the_cosmo_calc.get(), the_output_plugin, outfname);
 			if (!tf2_file.empty())
 			{
@@ -669,6 +720,7 @@ int music_run_config(config_file &cf, const std::string &cfname)
 			}
 			nc.data.clear();
 			music_timer_report();
+			}
 		}
 		else if (!do_2LPT)
 		{

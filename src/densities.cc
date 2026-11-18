@@ -16,6 +16,8 @@
 // along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
 #include <cstring>
+#include <fstream>
+#include <cstdio>
 
 #include "math/special.hh"
 
@@ -59,6 +61,33 @@ void noise_cache::load(noise_generator &rand, G &grid, int level)
 	rand.load(grid, level);
 	if (mode == store)
 		data[level] = grid.raw_data();
+	if (!dump_dir.empty())
+	{
+		// raw Float64, the in-memory r2c layout: C order [x][y][z_p], z_p = 2 (nz/2 + 1) (the last nz_p - nz entries of each row are padding)
+		char fn[1024];
+		snprintf(fn, 1024, "%s/noise_L%02d.bin", dump_dir.c_str(), level);
+		FILE *fp = fopen(fn, "wb");
+		if (!fp)
+			throw std::runtime_error(std::string("noise_cache: cannot write ") + fn);
+		const auto &d = grid.raw_data();
+		if (fwrite(d.data(), sizeof(real_t), d.size(), fp) != d.size())
+			throw std::runtime_error(std::string("noise_cache: short write ") + fn);
+		fclose(fp);
+		std::ofstream(std::string(fn) + ".done") << grid.size(0) << " " << grid.size(1) << " " << grid.size(2) << "\n";
+	}
+}
+
+void dump_tf_table(const cosmology::calculator *cc, tf_type type, const std::string &fname, double kmin, double kmax, size_t n)
+{
+	auto ptf = cc->transfer_function_.get();
+	TransferFunction_k tfk(type, ptf, ptf->cosmo_params_["n_s"], ptf->cosmo_params_["pnorm"]);
+	std::ofstream ofs(fname, std::ios::binary);
+	double hd[3] = {log(kmin), log(kmax), (double)n};
+	ofs.write(reinterpret_cast<const char *>(hd), sizeof(hd));
+	std::vector<double> tk(n);
+	for (size_t i = 0; i < n; ++i)
+		tk[i] = tfk.compute(exp(hd[0] + (hd[1] - hd[0]) * (double)i / (double)(n - 1)));
+	ofs.write(reinterpret_cast<const char *>(tk.data()), sizeof(double) * n);
 }
 
 
@@ -396,6 +425,26 @@ void GenerateDensityHierarchy(config_file &cf, const cosmology::calculator* cc, 
 		tt = get_wtime();
 		nc->load(rand, *top, levelmin);
 		snprintf(tname, 64, "L%02d noise", levelmin); music_timer_add(tname, get_wtime() - tt);
+		if (nc->noise_only)
+		{
+			//... (Vespa IC-fast 2) white noise only: every level's padded patch noise is dumped (noise_cache::dump_dir), no convolution
+			delete top;
+			for (int i = 1; i < nlevels; ++i)
+			{
+				fine = refh.get_margin() > 0
+						   ? new PaddedDensitySubGrid<real_t>(refh.offset(levelmin + i, 0), refh.offset(levelmin + i, 1), refh.offset(levelmin + i, 2),
+															  refh.size(levelmin + i, 0), refh.size(levelmin + i, 1), refh.size(levelmin + i, 2),
+															  refh.get_margin(), refh.get_margin(), refh.get_margin())
+						   : new PaddedDensitySubGrid<real_t>(refh.offset(levelmin + i, 0), refh.offset(levelmin + i, 1), refh.offset(levelmin + i, 2),
+															  refh.size(levelmin + i, 0), refh.size(levelmin + i, 1), refh.size(levelmin + i, 2));
+				tt = get_wtime();
+				nc->load(rand, *fine, levelmin + i);
+				snprintf(tname, 64, "L%02d noise", levelmin + i); music_timer_add(tname, get_wtime() - tt);
+				delete fine;
+			}
+			delete the_tf_kernel;
+			return;
+		}
 		tt = get_wtime();
 		convolution::perform(the_tf_kernel->fetch_kernel(levelmin, false), reinterpret_cast<void *>(top->get_data_ptr()), shift, fix, flip);
 		snprintf(tname, 64, "L%02d convolve", levelmin); music_timer_add(tname, get_wtime() - tt);

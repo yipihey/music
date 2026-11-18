@@ -35,6 +35,8 @@ struct noise_cache
 {
 	enum mode_t { off, store, replay } mode = off;
 	std::map<int, std::vector<real_t>> data;
+	std::string dump_dir;      //!< non-empty: every generated level's noise is written to dump_dir/noise_LXX.bin (+ .done)
+	bool noise_only = false;   //!< GenerateDensityHierarchy only generates (and dumps) the noise, no convolution
 	template <typename G>
 	void load(noise_generator &rand, G &grid, int level);
 };
@@ -46,6 +48,9 @@ void GenerateDensityHierarchy(config_file &cf, const cosmology::calculator* cc, 
 //! (Vespa IC-fast) wall-clock phase timers, printed as "[time] <name>: <s>" lines and summed at the end ("[time] total <name>")
 void music_timer_add(const std::string &name, double dt, bool print = true);
 void music_timer_report(void);
+
+//! (Vespa IC-fast 2) the convolution kernel T(k) = sqrt(pnorm) k^(n_s/2) T_tf(k) of `cc` tabulated at n points uniform in log k (header: log kmin, log kmax, n)
+void dump_tf_table(const cosmology::calculator *cc, tf_type type, const std::string &fname, double kmin, double kmax, size_t n);
 
 void GenerateDensityUnigrid(config_file &cf, const cosmology::calculator*, tf_type type,
 														refinement_hierarchy &refh, noise_generator &rand, grid_hierarchy &delta, bool smooth, bool shift);
