@@ -25,9 +25,27 @@
 #include "random.hh"
 #include "transfer_function.hh"
 #include "general.hh"
+#include <map>
+#include <string>
+#include <vector>
+
+//! (Vespa IC-fast) white-noise cache: `store` keeps a copy of every level's noise as generated; `replay` loads the stored copy instead of calling the
+//! generator, so that a second transfer function is convolved with the IDENTICAL noise (one PANPHASIA evaluation for two density hierarchies)
+struct noise_cache
+{
+	enum mode_t { off, store, replay } mode = off;
+	std::map<int, std::vector<real_t>> data;
+	template <typename G>
+	void load(noise_generator &rand, G &grid, int level);
+};
 
 void GenerateDensityHierarchy(config_file &cf, const cosmology::calculator* cc, tf_type type,
-															refinement_hierarchy &refh, noise_generator &rand, grid_hierarchy &delta, bool smooth, bool shift);
+															refinement_hierarchy &refh, noise_generator &rand, grid_hierarchy &delta, bool smooth, bool shift,
+															noise_cache *nc = nullptr);
+
+//! (Vespa IC-fast) wall-clock phase timers, printed as "[time] <name>: <s>" lines and summed at the end ("[time] total <name>")
+void music_timer_add(const std::string &name, double dt, bool print = true);
+void music_timer_report(void);
 
 void GenerateDensityUnigrid(config_file &cf, const cosmology::calculator*, tf_type type,
 														refinement_hierarchy &refh, noise_generator &rand, grid_hierarchy &delta, bool smooth, bool shift);

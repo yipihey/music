@@ -241,6 +241,8 @@ public:
   bool is_multiscale() const { return true; }
 };
 
+void music_timer_add(const std::string &name, double dt, bool print); // densities.cc (Vespa IC-fast)
+
 void RNG_panphasia::forward_transform_field(real_t *field, int nx, int ny, int nz)
 {
 
@@ -462,7 +464,7 @@ void RNG_panphasia::fill_grid(int level, DensityGrid<real_t> &R)
 
   //////////////////////////////////////////////////////////////////////////////////////////////
 
-  music::ulog.Print("\033[31mtiming level %d [adv_panphasia_cell_properties]: %f s\033[0m", level, get_wtime() - tp);
+  music_timer_add("pan cells1", get_wtime() - tp, false);
   tp = get_wtime();
 
   /////////////////////////////////////////////////////////////////////////
@@ -547,7 +549,7 @@ void RNG_panphasia::fill_grid(int level, DensityGrid<real_t> &R)
 
   //                END
 
-  music::ulog.Print("\033[31mtiming level %d [build panphasia field]: %f s\033[0m", level, get_wtime() - tp);
+  music_timer_add("pan fft5+build1", get_wtime() - tp, false);
   tp = get_wtime();
 
   //***************************************************************
@@ -651,7 +653,7 @@ void RNG_panphasia::fill_grid(int level, DensityGrid<real_t> &R)
   music::ilog.Print("time for calculating PANPHASIA for level %d : %f s, %f µs/cell", level, get_wtime() - t1,
           1e6 * (get_wtime() - t1) / ((double)nxremap[2] * (double)nxremap[1] * (double)nxremap[0]));
 
-  music::ulog.Print("\033[31mtiming level %d [adv_panphasia_cell_properties2]: %f s \033[0m", level, get_wtime() - tp);
+  music_timer_add("pan cells2", get_wtime() - tp, false);
   tp = get_wtime();
 
   /////////////////////////////////////////////////////////////////////////
@@ -729,7 +731,7 @@ void RNG_panphasia::fill_grid(int level, DensityGrid<real_t> &R)
         }
       }
 
-  music::ulog.Print("\033[31mtiming level %d [build panphasia field2]: %f s\033[0m", level, get_wtime() - tp);
+  music_timer_add("pan fft4+build2", get_wtime() - tp, false);
   tp = get_wtime();
 
   //                END
@@ -786,12 +788,14 @@ void RNG_panphasia::fill_grid(int level, DensityGrid<real_t> &R)
   //   // IM(pc0[0]) = 0.0;
   // }
 
-  music::ulog.Print("\033[31mtiming level %d [remap noncongruent]: %f s\033[0m", level, get_wtime() - tp);
+  music_timer_add("pan remap", get_wtime() - tp, false);
   tp = get_wtime();
   /////////////////////////////////////////////////////////////////////////
   // transform back
 
   backward_transform_field(pr0, nx_m[0], nx_m[1], nx_m[2]);
+  music_timer_add("pan ifft", get_wtime() - tp, false);
+  tp = get_wtime();
 
   /////////////////////////////////////////////////////////////////////////
   // copy to random data structure
@@ -832,6 +836,7 @@ void RNG_panphasia::fill_grid(int level, DensityGrid<real_t> &R)
       }
 
   delete[] pr0;
+  music_timer_add("pan copy", get_wtime() - tp, false);
 
   sum /= (double)count;
   sum2 /= (double)count;

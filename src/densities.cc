@@ -26,6 +26,41 @@
 //TODO: this should be a larger number by default, just to maintain consistency with old default
 #define DEF_RAN_CUBE_SIZE 32
 
+/*******************************************************************************************/
+// (Vespa IC-fast) phase timers and the white-noise cache
+static std::map<std::string, double> &music_timers()
+{
+	static std::map<std::string, double> t;
+	return t;
+}
+void music_timer_add(const std::string &name, double dt, bool print)
+{
+	music_timers()[name] += dt;
+	if (print)
+		music::ilog.Print("[time] %s: %.3f s", name.c_str(), dt);
+}
+void music_timer_report(void)
+{
+	for (auto &kv : music_timers())
+		music::ilog.Print("[time] total %-28s %10.3f s", kv.first.c_str(), kv.second);
+}
+
+template <typename G>
+void noise_cache::load(noise_generator &rand, G &grid, int level)
+{
+	if (mode == replay)
+	{
+		auto it = data.find(level);
+		if (it == data.end() || it->second.size() != grid.raw_data().size())
+			throw std::runtime_error("noise_cache: no stored white noise of the right size for this level");
+		grid.raw_data() = it->second;
+		return;
+	}
+	rand.load(grid, level);
+	if (mode == store)
+		data[level] = grid.raw_data();
+}
+
 
 /* interpolate upwards in the hierarchy */
 template <typename m1, typename m2>
@@ -310,8 +345,13 @@ void GenerateDensityUnigrid(config_file &cf, const cosmology::calculator* cc, tf
 
 void GenerateDensityHierarchy(config_file &cf, const cosmology::calculator* cc, tf_type type,
 							  refinement_hierarchy &refh, noise_generator &rand,
-							  grid_hierarchy &delta, bool smooth, bool shift)
+							  grid_hierarchy &delta, bool smooth, bool shift, noise_cache *nc)
 {
+	noise_cache nc_off;
+	if (nc == nullptr)
+		nc = &nc_off;
+	char tname[64];
+	double tt;
 	auto ptf = cc->transfer_function_.get();
 
 	std::vector<long> rngseeds;
@@ -353,8 +393,12 @@ void GenerateDensityHierarchy(config_file &cf, const cosmology::calculator* cc, 
 		// do coarse level
 		top = new DensityGrid<real_t>(nbase, nbase, nbase);
 		music::ilog.Print("Performing noise convolution on level %3d", levelmin);
-		rand.load(*top, levelmin);
+		tt = get_wtime();
+		nc->load(rand, *top, levelmin);
+		snprintf(tname, 64, "L%02d noise", levelmin); music_timer_add(tname, get_wtime() - tt);
+		tt = get_wtime();
 		convolution::perform(the_tf_kernel->fetch_kernel(levelmin, false), reinterpret_cast<void *>(top->get_data_ptr()), shift, fix, flip);
+		snprintf(tname, 64, "L%02d convolve", levelmin); music_timer_add(tname, get_wtime() - tt);
 
 		delta.create_base_hierarchy(levelmin);
 
@@ -384,17 +428,24 @@ void GenerateDensityHierarchy(config_file &cf, const cosmology::calculator* cc, 
 			/////////////////////////////////////////////////////////////////////////
 
 			// load white noise for patch
-			rand.load(*fine, levelmin + i);
+			tt = get_wtime();
+			nc->load(rand, *fine, levelmin + i);
+			snprintf(tname, 64, "L%02d noise", levelmin + i); music_timer_add(tname, get_wtime() - tt);
 
+			tt = get_wtime();
 			convolution::perform(the_tf_kernel->fetch_kernel(levelmin + i, true),
 										 reinterpret_cast<void *>(fine->get_data_ptr()), shift, fix, flip);
+			snprintf(tname, 64, "L%02d convolve", levelmin + i); music_timer_add(tname, get_wtime() - tt);
 
+			tt = get_wtime();
 			if( fourier_splicing ){
 				if (i == 1)
 					fft_interpolate(*top, *fine, margin, true);
 				else
 					fft_interpolate(*coarse, *fine, margin, false);
 			}
+			snprintf(tname, 64, "L%02d splice", levelmin + i); music_timer_add(tname, get_wtime() - tt);
+			tt = get_wtime();
 
 			delta.add_patch(refh.offset(levelmin + i, 0),
 							refh.offset(levelmin + i, 1),
@@ -404,6 +455,7 @@ void GenerateDensityHierarchy(config_file &cf, const cosmology::calculator* cc, 
 							refh.size(levelmin + i, 2));
 
 			fine->copy_unpad(*delta.get_grid(levelmin + i));
+			snprintf(tname, 64, "L%02d add_patch", levelmin + i); music_timer_add(tname, get_wtime() - tt);
 
 			if (i == 1)
 				delete top;

@@ -18,6 +18,7 @@
 #include <stdio.h>
 #include <iostream>
 #include <iomanip>
+#include <fstream>
 #include <math.h>
 
 #include <thread>
@@ -410,6 +411,14 @@ int music_run_config(config_file &cf, const std::string &cfname)
 	//------------------------------------------------------------------------------
 	CONFIG::FFTW_threads_ok = FFTW_API(init_threads)();
 	CONFIG::num_threads = cf.get_value_safe<unsigned>("execution", "NumThreads",std::thread::hardware_concurrency());
+	//... Vespa IC-fast: FFTW plans were never given a thread count, so every FFT ran on ONE thread (the PANPHASIA and convolution FFTs of the padded
+	//... patches have large prime factors, 107, 101, 113, ...: the serial FFTs dominated the run). [execution] fftw_threads = no restores the serial FFTs.
+	if (CONFIG::FFTW_threads_ok && cf.get_value_safe<bool>("execution", "fftw_threads", true))
+	{
+#if defined(_OPENMP)
+		FFTW_API(plan_with_nthreads)(omp_get_max_threads());
+#endif
+	}
 
 	music::ilog << "-------------------------------------------------------------------------------" << std::endl;
 	output_system_info();
@@ -612,17 +621,54 @@ int music_run_config(config_file &cf, const std::string &cfname)
 			music::ilog << "===============================================================================" << std::endl;
 			music::ilog << "   COMPUTING DARK MATTER DENSITY (density_only)\n";
 			music::ilog << "-------------------------------------------------------------------------------" << std::endl;
-			grid_hierarchy f(nbnd);
+			//... Vespa IC-fast: [setup] density_tf2_file / density_tf2_sigma8 + [output] filename2: a SECOND density hierarchy from the same white noise and a
+			//... second transfer function (the zoom's filtered "outside" run), written to filename2 exactly as a separate run with that transfer_file and
+			//... sigma_8 would write it; the noise of every level is generated once and replayed (PANPHASIA is most of the cost).  After each file
+			//... '<filename>.done' is created so a consumer can start on the first hierarchy while the second is convolved.
+			const std::string tf2_file = cf.get_value_safe<std::string>("setup", "density_tf2_file", "");
 			tf_type my_tf_type = delta_cdm;
 			if (!do_baryons)
 				my_tf_type = delta_matter;
-			GenerateDensityHierarchy(cf, the_cosmo_calc.get(), my_tf_type, rh_TF, rand, f, false, false);
-			coarsen_density(rh_Poisson, f, use_fourier_coarsening, !truncated);
-			f.add_refinement_mask(rh_Poisson.get_coord_shift());
-			normalize_density(f);
-			music::ulog.Print("Writing CDM data");
-			the_output_plugin->write_dm_mass(f);
-			the_output_plugin->write_dm_density(f);
+			noise_cache nc;
+			if (!tf2_file.empty())
+				nc.mode = noise_cache::store;
+			auto density_pass = [&](config_file &cfx, const cosmology::calculator *calc, output_plugin *op, const std::string &fname) {
+				double t0 = get_wtime(), t1;
+				grid_hierarchy f(nbnd);
+				GenerateDensityHierarchy(cfx, calc, my_tf_type, rh_TF, rand, f, false, false, &nc);
+				t1 = get_wtime(); music_timer_add("hierarchy", t1 - t0); t0 = t1;
+				coarsen_density(rh_Poisson, f, use_fourier_coarsening, !truncated);
+				t1 = get_wtime(); music_timer_add("coarsen", t1 - t0); t0 = t1;
+				f.add_refinement_mask(rh_Poisson.get_coord_shift());
+				t1 = get_wtime(); music_timer_add("refinement_mask", t1 - t0); t0 = t1;
+				normalize_density(f);
+				t1 = get_wtime(); music_timer_add("normalize", t1 - t0); t0 = t1;
+				music::ulog.Print("Writing CDM data");
+				op->write_dm_mass(f);
+				op->write_dm_density(f);
+				t1 = get_wtime(); music_timer_add("write", t1 - t0); t0 = t1;
+				std::ofstream(fname + ".done") << "done\n";
+			};
+			density_pass(cf, the_cosmo_calc.get(), the_output_plugin, outfname);
+			if (!tf2_file.empty())
+			{
+				music::ilog << "===============================================================================" << std::endl;
+				music::ilog << "   SECOND DENSITY HIERARCHY (density_tf2_file = " << tf2_file << ", same white noise)\n";
+				music::ilog << "-------------------------------------------------------------------------------" << std::endl;
+				config_file cf2(cf);
+				cf2.insert_value("cosmology", "transfer_file", tf2_file);
+				cf2.insert_value("cosmology", "sigma_8", cf.get_value<std::string>("setup", "density_tf2_sigma8"));
+				const std::string fname2 = cf.get_value<std::string>("output", "filename2");
+				cf2.insert_value("output", "filename", fname2);
+				cosmology::calculator calc2(cf2);
+				output_plugin *op2 = select_output_plugin(cf2);
+				nc.mode = noise_cache::replay;
+				density_pass(cf2, &calc2, op2, fname2);
+				op2->finalize();
+				delete op2;
+			}
+			nc.data.clear();
+			music_timer_report();
 		}
 		else if (!do_2LPT)
 		{

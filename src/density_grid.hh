@@ -140,6 +140,10 @@ public:
     data_.assign(data_.size(), 0.0);
   }
 
+  //! (Vespa IC-fast) the raw storage, incl. the r2c z padding: used to cache and replay white noise between two convolutions
+  std::vector<real_t> &raw_data(void) { return data_; }
+  const std::vector<real_t> &raw_data(void) const { return data_; }
+
   //! assigns the contents of another DensityGrid to this
   DensityGrid &operator=(const DensityGrid<real_t> &g)
   {
