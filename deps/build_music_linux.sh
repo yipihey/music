@@ -46,6 +46,7 @@ cmake -B "$BUILD" -S "$ROOT" -G "Unix Makefiles" ${CLASS_SRC:+-DFETCHCONTENT_SOU
   -DENABLE_CLASS=ON -DENABLE_PANPHASIA=$PANPHASIA \
   -DCODE_PRECISION=DOUBLE \
   -DCMAKE_POSITION_INDEPENDENT_CODE=OFF \
+  -DCMAKE_EXE_LINKER_FLAGS="-Wl,-rpath,/usr/lib64:/opt/rh/gcc-toolset-11/root/usr/lib64 -Wl,--disable-new-dtags" \
   -DCMAKE_C_FLAGS="-fPIC" -DCMAKE_CXX_FLAGS="-fPIC" -DCMAKE_Fortran_FLAGS="-fPIC"
 
 cmake --build "$BUILD" -j"$NPROC"
@@ -60,13 +61,27 @@ test -f "$OBJDIR/src/music_capi.cc.o" || {
 OBJS=()
 while IFS= read -r o; do OBJS+=("$o"); done < <(find "$OBJDIR" -name '*.o')
 
+# FFTW is linked STATICALLY (PIC, hidden symbols) so the .so can never bind to whatever
+# libfftw3 is first loaded in the host process (Julia's FFTW_jll artifact, AOCL on
+# LD_LIBRARY_PATH, /lib64). Mixing them gave internal-ABI mismatch and shared global
+# threads state with FFTW.jl -> spawn_apply segfaults. Static PIC FFTW 3.3.10
+# (--enable-threads --with-combined-threads --with-pic) lives in $FFTW_PIC; build it with
+# deps/build_fftw_pic.sh. The remaining shared deps get an RPATH so LD_LIBRARY_PATH
+# (e.g. the AOCL dir from .bashrc) cannot change what they resolve to. DT_RPATH (not
+# RUNPATH, hence --disable-new-dtags) is searched BEFORE LD_LIBRARY_PATH.
+FFTW_PIC="${FFTW_PIC:-$HOME/.local/fftw-pic}"
+test -f "$FFTW_PIC/lib/libfftw3.a" || { echo "ERROR: $FFTW_PIC/lib/libfftw3.a missing; run deps/build_fftw_pic.sh" >&2; exit 1; }
+RP=/usr/lib64:/opt/rh/gcc-toolset-11/root/usr/lib64
 SO="$BUILD/libmusic_capi.so"
-g++ -shared -fPIC -fopenmp -o "$SO" "${OBJS[@]}" \
-  /usr/lib64/libfftw3_threads.so /usr/lib64/libfftw3.so \
+SO_TMP="$SO.new.$$"
+g++ -shared -fPIC -fopenmp -o "$SO_TMP" "${OBJS[@]}" \
+  -Wl,--exclude-libs,ALL -Wl,-rpath,"$RP" -Wl,--disable-new-dtags \
+  "$FFTW_PIC/lib/libfftw3.a" \
   /usr/lib64/libgsl.so /usr/lib64/libgslcblas.so \
   /usr/lib64/libhdf5.so /usr/lib64/libtirpc.so \
   "$BUILD/_deps/class-build/libclass_cpp.a" "$BUILD/_deps/class-build/libclass.a" \
   -lm -lgomp -lpthread -lgfortran -lquadmath
+mv -f "$SO_TMP" "$SO"   # atomic: running processes keep the old inode
 
 # record what this .so was built with (MusicLib.build_info() reads it)
 cat > "$BUILD/libmusic_capi.buildinfo" <<EOF2
