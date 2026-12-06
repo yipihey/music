@@ -29,6 +29,18 @@ inline bool serial_gs()
 	return s;
 }
 
+// MUSIC_DUMP_TAGS="x_0,x_1,u1@27,f@27": comma list of tags; "tag" = all levels, "tag@L" = level L only. Unset = dump everything.
+inline bool want(const std::string &tag, int level)
+{
+	static const char *e = std::getenv("MUSIC_DUMP_TAGS");
+	if (!e)
+		return true;
+	static const std::string list = std::string(",") + e + ",";
+	if (list.find("," + tag + ",") != std::string::npos)
+		return true;
+	return list.find("," + tag + "@" + std::to_string(level) + ",") != std::string::npos;
+}
+
 inline void logf(const char *fmt, ...)
 {
 	if (!on())
@@ -60,6 +72,8 @@ void dump_hierarchy(const GridHierarchy<T> &h, const char *tag, bool ghosts = fa
 		return;
 	for (int L = (lmin_dump >= 0 ? lmin_dump : (int)h.levelmin()); L <= (int)h.levelmax(); ++L)
 	{
+		if (!want(std::string(tag) + (ghosts ? "_gh" : ""), L))
+			continue;
 		const MeshvarBnd<T> *g = h.get_grid(L);
 		int nb = (int)h.m_nbnd;
 		int g0 = ghosts ? -nb : 0;
@@ -82,7 +96,7 @@ void dump_hierarchy(const GridHierarchy<T> &h, const char *tag, bool ghosts = fa
 template <typename G>
 void dump_density(const G &g, const char *tag, int level)
 {
-	if (!on())
+	if (!on() || !want(tag, level))
 		return;
 	std::vector<double> buf;
 	buf.reserve(g.nx_ * g.ny_ * g.nz_);
