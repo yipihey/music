@@ -79,6 +79,16 @@ real_t multigrid_poisson_plugin::solve(grid_hierarchy &f, grid_hierarchy &u)
 	ps_postsmooth = cf_.get_value_safe<unsigned>("poisson", "post_smooth", 3);
 	ps_smoother_name = cf_.get_value_safe<std::string>("poisson", "smoother", "gs");
 	order = cf_.get_value_safe<unsigned>("poisson", "laplace_order", 6);
+	// stopping rule: "psi" (default; change of the FD gradient on leaf cells, see mg_solver.hh solve_psi) or "legacy" (mean|res/u| < accuracy)
+	std::string ps_stop = cf_.get_value_safe<std::string>("poisson", "stop", "psi");
+	double ps_psi_tol = cf_.get_value_safe<double>("poisson", "psi_tol", 1e-6);
+	unsigned ps_grad_order = cf_.get_value_safe<unsigned>("poisson", "grad_order", 6);
+	if (ps_stop != "psi" && ps_stop != "legacy")
+		throw std::runtime_error("[poisson] stop must be 'psi' or 'legacy'");
+	bool ps_psi = (ps_stop == "psi");
+	if (getenv("MUSIC_POISSON_STOP"))
+		ps_psi = (std::string(getenv("MUSIC_POISSON_STOP")) == "psi");
+	music::ulog.Print("Poisson stopping rule: %s (psi_tol %g, grad_order %u)", ps_psi ? "psi" : "legacy", ps_psi_tol, ps_grad_order);
 
 	multigrid::opt::smtype ps_smtype = multigrid::opt::sm_gauss_seidel;
 
@@ -117,18 +127,21 @@ real_t multigrid_poisson_plugin::solve(grid_hierarchy &f, grid_hierarchy &u)
 	{
 		music::ulog.Print("Running multigrid solver with 2nd order Laplacian...");
 		poisson_solver_O2 ps(f, ps_smtype, ps_presmooth, ps_postsmooth);
+		ps.set_stop(ps_psi, ps_psi_tol, ps_grad_order);
 		err = ps.solve(u, acc, true);
 	}
 	else if (order == 4)
 	{
 		music::ulog.Print("Running multigrid solver with 4th order Laplacian...");
 		poisson_solver_O4 ps(f, ps_smtype, ps_presmooth, ps_postsmooth);
+		ps.set_stop(ps_psi, ps_psi_tol, ps_grad_order);
 		err = ps.solve(u, acc, true);
 	}
 	else if (order == 6)
 	{
 		music::ulog.Print("Running multigrid solver with 6th order Laplacian..");
 		poisson_solver_O6 ps(f, ps_smtype, ps_presmooth, ps_postsmooth);
+		ps.set_stop(ps_psi, ps_psi_tol, ps_grad_order);
 		err = ps.solve(u, acc, true);
 	}
 	else

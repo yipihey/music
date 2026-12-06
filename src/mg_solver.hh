@@ -73,6 +73,16 @@ protected:
 
 	const MeshvarBnd<real_t> *m_pubnd;
 
+	// ---- gradient-change ("psi") stopping rule (replaces the legacy mean|res/u| test unless stop=legacy) ----
+	bool m_stop_psi = true;				 //!< [poisson] stop = psi (default) | legacy
+	double m_psi_tol = 1e-6;			 //!< [poisson] psi_tol: max over levels of ||grad u_n - grad u_{n-1}|| / ||grad u_n|| (leaf cells)
+	unsigned m_grad_order = 6;		 //!< FD gradient order used for the criterion ([poisson] grad_order)
+	unsigned m_psi_min_cycles = 2; //!< minimum number of V-cycles
+	unsigned m_psi_max_cycles = 15; //!< exceeding this is an error
+
+	//! solve with the psi rule (see solve_psi)
+	double solve_psi(GridHierarchy<real_t> &u, bool verbose);
+
 	//! compute residual for a level
 	double compute_error(const MeshvarBnd<real_t> &u, const MeshvarBnd<real_t> &unew, int ilevel);
 
@@ -110,6 +120,14 @@ public:
 	//! destructor
 	~solver()
 	{
+	}
+
+	//! select the stopping rule: psi=true -> gradient-change rule with tolerance psi_tol, false -> legacy mean|res/u| < accuracy
+	void set_stop(bool psi, double psi_tol, unsigned grad_order)
+	{
+		m_stop_psi = psi;
+		m_psi_tol = psi_tol;
+		m_grad_order = grad_order;
 	}
 
 	//! solve Poisson's equation
@@ -504,9 +522,119 @@ double solver<S, I, O>::compute_RMS_resid(const GridHierarchy<real_t> &uh, const
 	return maxerr;
 }
 
+// Stopping rule "psi": after each V-cycle n, per level L over LEAF cells (not refined), the change of the FD gradient
+//   dpsi_L = ||grad u_n - grad u_{n-1}||_2 / ||grad u_n||_2   (3 components together, double accumulation, fixed-order sums)
+// and the composite residual res_n = ||L u_n / h2 + f||_2 / ||f||_2 over all leaf cells.  The RHS f on leaf cells is never touched by the
+// FAS corrections (they only update covered cells of the coarse levels), so the current f equals the original f there.
+// Stop when n >= 2 and max_L dpsi_L < psi_tol.  res_n must decrease: res_n >= res_{n-1} twice in a row aborts (stagnation);
+// more than 15 cycles aborts.  u_0 = 0, so dpsi(1) = 1.
+template <class S, class I, class O>
+double solver<S, I, O>::solve_psi(GridHierarchy<real_t> &uh, bool verbose)
+{
+	m_pu = &uh;
+	const unsigned lmin = uh.levelmin(), lmax = uh.levelmax();
+	GridHierarchy<real_t> uprev(uh); // u_0 = 0 (main.cc zeroes u before the solve); copy incl. ghosts
+	uprev.zero();
+
+	const unsigned go = m_grad_order;
+	auto grad = [go](const MeshvarBnd<real_t> &a, int ix, int iy, int iz, int dir) -> double {
+		auto at = [&](int m) -> double {
+			return (double)(dir == 0 ? a(ix + m, iy, iz) : (dir == 1 ? a(ix, iy + m, iz) : a(ix, iy, iz + m)));
+		};
+		if (go == 2)
+			return 0.5 * (at(1) - at(-1));
+		if (go == 4)
+			return (-at(2) + 8.0 * at(1) - 8.0 * at(-1) + at(-2)) / 12.0;
+		return (-at(-3) + 9.0 * at(-2) - 45.0 * at(-1) + 45.0 * at(1) - 9.0 * at(2) + at(3)) / 60.0;
+	};
+
+	double res_prev = 1e300, maxdpsi_prev = 0.0, maxdpsi = 1e300, res = 0.0;
+	unsigned niter = 0, nbad = 0;
+	std::vector<double> dpsi(lmax + 1, 0.0);
+	while (true)
+	{
+		twoGrid(lmax);
+		++niter;
+		double rsum = 0.0, fsum = 0.0;
+		maxdpsi = 0.0;
+		for (unsigned il = lmin; il <= lmax; ++il)
+		{
+			const MeshvarBnd<real_t> &u = *uh.get_grid(il);
+			const MeshvarBnd<real_t> &up = *uprev.get_grid(il);
+			const MeshvarBnd<real_t> &f = *m_pf->get_grid(il);
+			int nx = u.size(0), ny = u.size(1), nz = u.size(2);
+			double h = 1.0 / (double)(1ull << il), h2 = h * h;
+			std::vector<double> pd(nx, 0.0), pu(nx, 0.0), pr(nx, 0.0), pf(nx, 0.0);
+#pragma omp parallel for
+			for (int ix = 0; ix < nx; ++ix)
+			{
+				double sd = 0.0, su = 0.0, sr = 0.0, sf = 0.0;
+				for (int iy = 0; iy < ny; ++iy)
+					for (int iz = 0; iz < nz; ++iz)
+					{
+						if (uh.is_refined(il, ix, iy, iz))
+							continue;
+						for (int dir = 0; dir < 3; ++dir)
+						{
+							double gn = grad(u, ix, iy, iz, dir), go_ = grad(up, ix, iy, iz, dir);
+							sd += (gn - go_) * (gn - go_);
+							su += gn * gn;
+						}
+						double r = (double)m_scheme.apply(u, ix, iy, iz) / h2 + (double)f(ix, iy, iz);
+						sr += r * r;
+						sf += (double)f(ix, iy, iz) * (double)f(ix, iy, iz);
+					}
+				pd[ix] = sd; pu[ix] = su; pr[ix] = sr; pf[ix] = sf;
+			}
+			double Sd = 0.0, Su = 0.0;
+			for (int ix = 0; ix < nx; ++ix) // fixed order -> independent of the thread count
+			{
+				Sd += pd[ix]; Su += pu[ix]; rsum += pr[ix]; fsum += pf[ix];
+			}
+			dpsi[il] = Su > 0.0 ? sqrt(Sd / Su) : 0.0;
+			maxdpsi = std::max(maxdpsi, dpsi[il]);
+			gpuref::logf("M psi level %d dpsi %.17g\n", (int)il, dpsi[il]);
+		}
+		res = fsum > 0.0 ? sqrt(rsum / fsum) : 0.0;
+		double rho = niter > 1 && maxdpsi_prev > 0.0 ? maxdpsi / maxdpsi_prev : 0.0;
+		gpuref::logf("M psi_cycle %u maxdpsi %.17g res %.17g rho %.17g\n", niter, maxdpsi, res, rho);
+		gpuref::logf("M cycle_err %.17g\n", maxdpsi);
+		music::ulog.Print("[mg] psi rule cycle %u: max dpsi %g, composite residual %g, rho %g", niter, maxdpsi, res, rho);
+		if (verbose)
+			std::cout << "   - cycle " << std::setw(2) << niter << ", max dpsi = " << maxdpsi << ", res = " << res << ", rho = " << rho << std::endl;
+		if (niter > 1)
+		{
+			nbad = (res >= res_prev) ? nbad + 1 : 0;
+			if (nbad >= 2)
+			{
+				music::elog.Print("Poisson solver stagnation: composite residual did not decrease for two cycles (res=%g).", res);
+				throw std::runtime_error("Poisson solver stagnation (psi rule)");
+			}
+		}
+		res_prev = res;
+		maxdpsi_prev = maxdpsi;
+		if (niter >= m_psi_min_cycles && maxdpsi < m_psi_tol)
+			break;
+		if (niter >= m_psi_max_cycles)
+		{
+			music::elog.Print("Poisson solver did not converge in %u cycles (max dpsi %g).", niter, maxdpsi);
+			throw std::runtime_error("Poisson solver: no convergence within the maximum number of cycles (psi rule)");
+		}
+		for (unsigned il = lmin; il <= lmax; ++il) // uprev = u (incl. ghosts)
+			*uprev.get_grid(il) = *uh.get_grid(il);
+	}
+	if (verbose)
+		std::cout << " - Converged in " << niter << " steps (max dpsi " << maxdpsi << ", residual " << res << ")" << std::endl;
+	for (int i = m_pf->levelmax(); i > 0; --i)
+		m_gridop.restrict(*m_pf->get_grid(i), *m_pf->get_grid(i - 1));
+	return maxdpsi;
+}
+
 template <class S, class I, class O>
 double solver<S, I, O>::solve(GridHierarchy<real_t> &uh, double acc, double h, bool verbose)
 {
+	if (m_stop_psi)
+		return solve_psi(uh, verbose);
 
 	double err, maxerr = 1e30;
 	unsigned niter = 0;
