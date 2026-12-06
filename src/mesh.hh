@@ -1124,15 +1124,24 @@ public:
     [[maybe_unused]] size_t coarsecount = 0, finecount = 0;
 
     //... copy data
-		#pragma omp parallel for reduction(+:finesum,finecount) collapse(3)
-    for( unsigned i=0; i<nx; ++i )
-      for( unsigned j=0; j<ny; ++j )
-				for( unsigned k=0; k<nz; ++k )
-				{
-					(*mnew)(i,j,k) = (*m_pgrids[ilevel])(i+dx,j+dy,k+dz);
-					finesum += (*mnew)(i,j,k);
-					finecount++;
-				}
+		//... (Vespa IC-fast: deterministic reduction -- per-plane partial sums, summed in plane order; was an OpenMP reduction whose order varies run to run)
+		{
+			std::vector<double> part(nx, 0.0);
+			#pragma omp parallel for
+			for( unsigned i=0; i<nx; ++i )
+			{
+				double s = 0.0;
+				for( unsigned j=0; j<ny; ++j )
+					for( unsigned k=0; k<nz; ++k )
+					{
+						(*mnew)(i,j,k) = (*m_pgrids[ilevel])(i+dx,j+dy,k+dz);
+						s += (*mnew)(i,j,k);
+					}
+				part[i] = s;
+			}
+			for( unsigned i=0; i<nx; ++i ) finesum += part[i];
+			finecount = (size_t)nx * ny * nz;
+		}
 
 		//... replace in hierarchy
 		delete m_pgrids[ilevel];
@@ -1159,14 +1168,20 @@ public:
 				int oy = m_pgrids[ilevel]->offset(1);
 				int oz = m_pgrids[ilevel]->offset(2);
 
-				#pragma omp parallel for reduction(+:coarsesum,coarsecount) collapse(3)
-				for (unsigned i = 0; i < nx / 2; ++i)
-					for (unsigned j = 0; j < ny / 2; ++j)
-						for (unsigned k = 0; k < nz / 2; ++k)
-						{
-							coarsesum += (*m_pgrids[ilevel - 1])(i + ox, j + oy, k + oz);
-							coarsecount++;
-						}
+				{
+					std::vector<double> part(nx / 2, 0.0);
+					#pragma omp parallel for
+					for (unsigned i = 0; i < nx / 2; ++i)
+					{
+						double s = 0.0;
+						for (unsigned j = 0; j < ny / 2; ++j)
+							for (unsigned k = 0; k < nz / 2; ++k)
+								s += (*m_pgrids[ilevel - 1])(i + ox, j + oy, k + oz);
+						part[i] = s;
+					}
+					for (unsigned i = 0; i < nx / 2; ++i) coarsesum += part[i];
+					coarsecount = (size_t)(nx / 2) * (ny / 2) * (nz / 2);
+				}
 
 				coarsesum /= (double)coarsecount;
 				finesum /= (double)finecount;
@@ -1187,14 +1202,20 @@ public:
 				int oy = m_pgrids[ilevel]->offset(1);
 				int oz = m_pgrids[ilevel]->offset(2);
 
-				#pragma omp parallel for reduction(+:coarsesum,coarsecount) collapse(3)
-				for (unsigned i = 0; i < nx / 2; ++i)
-					for (unsigned j = 0; j < ny / 2; ++j)
-						for (unsigned k = 0; k < nz / 2; ++k)
-						{
-							coarsesum += (*m_pgrids[ilevel - 1])(i + ox, j + oy, k + oz);
-							coarsecount++;
-						}
+				{
+					std::vector<double> part(nx / 2, 0.0);
+					#pragma omp parallel for
+					for (unsigned i = 0; i < nx / 2; ++i)
+					{
+						double s = 0.0;
+						for (unsigned j = 0; j < ny / 2; ++j)
+							for (unsigned k = 0; k < nz / 2; ++k)
+								s += (*m_pgrids[ilevel - 1])(i + ox, j + oy, k + oz);
+						part[i] = s;
+					}
+					for (unsigned i = 0; i < nx / 2; ++i) coarsesum += part[i];
+					coarsecount = (size_t)(nx / 2) * (ny / 2) * (nz / 2);
+				}
 
 				coarsesum /= (double)coarsecount;
 				finesum /= (double)finecount;

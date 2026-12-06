@@ -19,6 +19,7 @@
 #define __MG_INTERP_HH
 
 #include "mg_operators.hh"
+#include "dump_gpuref.hh"
 
 
 struct coarse_fine_interpolation
@@ -262,7 +263,7 @@ struct cubic_interp
 		ny = u->size(1), 
 		nz = u->size(2);
 		
-#pragma omp parallel for schedule(dynamic)
+#pragma omp parallel for schedule(dynamic) if(!gpuref::serial_gs())
 		for( int ix=-1; ix<=nx; ++ix )
 			for( int iy=-1; iy<=ny; ++iy )
 				for( int iz=-1; iz<=nz; ++iz )
@@ -469,7 +470,7 @@ struct interp_O3_fluxcorr
 			nz = u->size(2);
 		
 		//... set boundary condition for fine grid
-		#pragma omp parallel for schedule(dynamic)
+		#pragma omp parallel for schedule(dynamic) if(!gpuref::serial_gs())
 		for( int ix=-1; ix<=nx; ++ix )
 			for( int iy=-1; iy<=ny; ++iy )
 				for( int iz=-1; iz<=nz; ++iz )
@@ -677,7 +678,7 @@ struct interp_O5_fluxcorr
 		nz = u->size(2);
 		
 		//... set boundary condition for fine grid
-		#pragma omp parallel for schedule(dynamic)
+		#pragma omp parallel for schedule(dynamic) if(!gpuref::serial_gs())
 		for( int ix=-1; ix<=nx; ++ix )
 			for( int iy=-1; iy<=ny; ++iy )
 				for( int iz=-1; iz<=nz; ++iz )
@@ -984,7 +985,7 @@ struct interp_O7_fluxcorr
 		nz = u->size(2);
 		
 		//... set boundary condition for fine grid
-#pragma omp parallel for schedule(dynamic)
+#pragma omp parallel for schedule(dynamic) if(!gpuref::serial_gs())
 		for( int ix=-1; ix<=nx; ++ix )
 			for( int iy=-1; iy<=ny; ++iy )
 				for( int iz=-1; iz<=nz; ++iz )

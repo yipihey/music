@@ -24,6 +24,7 @@
 #include <mg_interp.hh>
 
 #include <mesh.hh>
+#include "dump_gpuref.hh"
 
 #define BEGIN_MULTIGRID_NAMESPACE \
 	namespace multigrid             \
@@ -199,7 +200,7 @@ void solver<S, I, O>::GaussSeidel(real_t h, MeshvarBnd<real_t> *u, const Meshvar
 			h2 = h * h;
 
 	for (int color = 0; color < 2; ++color)
-		#pragma omp parallel for collapse(3)
+		#pragma omp parallel for collapse(3) if(!gpuref::serial_gs())
 		for (int ix = 0; ix < nx; ++ix)
 			for (int iy = 0; iy < ny; ++iy)
 				for (int iz = 0; iz < nz; ++iz)
@@ -443,7 +444,9 @@ double solver<S, I, O>::compute_error(const GridHierarchy<real_t> &uh, const Gri
 		music::dlog.Print("[mg]      level %3d,  residual %g,  rel. error %g", ilevel, mean_res, err);
 
 		maxerr = std::max(maxerr, err);
+		gpuref::logf("M   level %d mean|res| %.17g rel_err %.17g\n", (int)ilevel, mean_res, err);
 	}
+	gpuref::logf("M cycle_err %.17g\n", maxerr);
 	return maxerr;
 }
 

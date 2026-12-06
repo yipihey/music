@@ -52,6 +52,7 @@ extern "C"
 
 #include <convolution_kernel.hh>
 #include <perturbation_theory.hh>
+#include "dump_gpuref.hh"
 #include <cosmology_parameters.hh>
 #include <cosmology_calculator.hh>
 #include <transfer_function.hh>
@@ -947,8 +948,12 @@ int music_run_config(config_file &cf, const std::string &cfname)
 
 			GenerateDensityHierarchy(cf, the_cosmo_calc.get(), my_tf_type, rh_TF, rand, f, false, false);
 			coarsen_density(rh_Poisson, f, use_fourier_coarsening);
+			gpuref::dump_hierarchy(f, "f_coarsened");
 			f.add_refinement_mask(rh_Poisson.get_coord_shift());
 			normalize_density(f);
+			gpuref::dump_hierarchy(f, "f");
+			gpuref::logf("# config grad_order=%d laplace_order=%d use_fourier_coarsening=%d padding=%d overlap=%d bdefd=%d kspace2LPT=%d levelmin=%d levelmax=%d\n", (int)grad_order,
+									 (int)cf.get_value_safe<int>("poisson", "laplace_order", 6), (int)use_fourier_coarsening, (int)cf.get_value_safe<int>("setup", "padding", 8), (int)cf.get_value_safe<int>("setup", "overlap", 4), (int)bdefd, (int)kspace2LPT, (int)f.levelmin(), (int)f.levelmax());
 
 			if (dm_only)
 			{
@@ -960,7 +965,11 @@ int music_run_config(config_file &cf, const std::string &cfname)
 			u1.zero();
 
 			//... compute 1LPT term
+			gpuref::logf("S solve 1LPT\n");
 			the_poisson_solver->solve(f, u1);
+			gpuref::dump_hierarchy(u1, "u1");
+			gpuref::dump_hierarchy(u1, "u1", true);
+			gpuref::dump_hierarchy(f, "f_postsolve");
 
 			//... compute 2LPT term
 			if (bdefd)
@@ -977,10 +986,38 @@ int music_run_config(config_file &cf, const std::string &cfname)
 				compute_2LPT_source_FFT(cf, u1, f2LPT);
 			}
 
+			gpuref::dump_hierarchy(f2LPT, "src2");
+			gpuref::dump_hierarchy(f2LPT, "src2", true);
 			music::ilog.Print("- Solving 2LPT Poisson equation");
 			u2LPT = u1;
 			u2LPT.zero();
+			gpuref::logf("S solve 2LPT\n");
 			the_poisson_solver->solve(f2LPT, u2LPT);
+			gpuref::dump_hierarchy(u2LPT, "u2");
+			gpuref::dump_hierarchy(u2LPT, "u2", true);
+
+			// diagnostics: 1LPT-only gradient (FD, hybrid correction, sum) of u1 with the 1LPT source f
+			if (gpuref::on() && bdefd)
+			{
+				grid_hierarchy g1(u1);
+				for (int ic = 0; ic < 3; ++ic)
+				{
+					char t[64];
+					g1.zero();
+					the_poisson_solver->gradient_add(ic, u1, g1);
+					std::snprintf(t, sizeof t, "gradFD1_%d", ic);
+					gpuref::dump_hierarchy(g1, t);
+					g1.zero();
+					*g1.get_grid(g1.levelmax()) = *f.get_grid(f.levelmax());
+					poisson_hybrid(*g1.get_grid(g1.levelmax()), ic, grad_order, g1.levelmin() == g1.levelmax(), decic_DM);
+					*g1.get_grid(g1.levelmax()) /= (double)(1ull << f.levelmax());
+					std::snprintf(t, sizeof t, "hyb1_%d", ic);
+					gpuref::dump_hierarchy(g1, t, false, g1.levelmax());
+					the_poisson_solver->gradient_add(ic, u1, g1);
+					std::snprintf(t, sizeof t, "grad1_%d", ic);
+					gpuref::dump_hierarchy(g1, t);
+				}
+			}
 
 			//... if doing the hybrid step, we need a combined source term
 			if (bdefd)
@@ -995,6 +1032,8 @@ int music_run_config(config_file &cf, const std::string &cfname)
 			//... add the 2LPT contribution
 			u2LPT *= 6.0 / 7.0 / vfac2lpt;
 			u1 += u2LPT;
+			gpuref::dump_hierarchy(u1, "u1v");
+			gpuref::dump_hierarchy(f, "fv");
 
 			grid_hierarchy data_forIO(u1);
 			for (int icoord = 0; icoord < 3; ++icoord)
@@ -1006,12 +1045,14 @@ int music_run_config(config_file &cf, const std::string &cfname)
 					poisson_hybrid(*data_forIO.get_grid(data_forIO.levelmax()), icoord, grad_order,
 												 data_forIO.levelmin() == data_forIO.levelmax(), decic_DM);
 					*data_forIO.get_grid(data_forIO.levelmax()) /= (double)(1ull << f.levelmax());
+					{ char t[64]; std::snprintf(t, sizeof t, "hybv_%d", icoord); gpuref::dump_hierarchy(data_forIO, t, false, data_forIO.levelmax()); }
 					the_poisson_solver->gradient_add(icoord, u1, data_forIO);
 				}
 				else
 					the_poisson_solver->gradient(icoord, u1, data_forIO);
 
 				data_forIO *= cosmo_vfact;
+				{ char t[64]; std::snprintf(t, sizeof t, "gradv_%d", icoord); gpuref::dump_hierarchy(data_forIO, t); }
 
 				double sigv = compute_finest_sigma(data_forIO);
 
@@ -1031,6 +1072,7 @@ int music_run_config(config_file &cf, const std::string &cfname)
 				if( do_counter_mode ) add_constant_value( data_forIO, -counter_mode_amp[icoord] );
 
 				music::ulog.Print("Writing CDM velocities");
+				{ char t[64]; std::snprintf(t, sizeof t, "v_%d", icoord); gpuref::dump_hierarchy(data_forIO, t); }
 				the_output_plugin->write_dm_velocity(icoord, data_forIO);
 
 				if (do_baryons && !tf_has_velocities && !bsph)
@@ -1218,10 +1260,12 @@ int music_run_config(config_file &cf, const std::string &cfname)
 					poisson_hybrid(*data_forIO.get_grid(data_forIO.levelmax()), icoord, grad_order,
 												 data_forIO.levelmin() == data_forIO.levelmax(), decic_DM);
 					*data_forIO.get_grid(data_forIO.levelmax()) /= (double)(1ull << f.levelmax());
+					{ char t[64]; std::snprintf(t, sizeof t, "hybd_%d", icoord); gpuref::dump_hierarchy(data_forIO, t, false, data_forIO.levelmax()); }
 					the_poisson_solver->gradient_add(icoord, u1, data_forIO);
 				}
 				else
 					the_poisson_solver->gradient(icoord, u1, data_forIO);
+				{ char t[64]; std::snprintf(t, sizeof t, "gradd_%d", icoord); gpuref::dump_hierarchy(data_forIO, t); }
 
 				double dispmax = compute_finest_absmax(data_forIO);
 				music::ilog.Print("\t - max. %c-displacement of HR particles is %f [mean dx]", 'x' + icoord, dispmax * (double)(1ll << data_forIO.levelmax()));
@@ -1232,6 +1276,7 @@ int music_run_config(config_file &cf, const std::string &cfname)
 				if( do_counter_mode ) add_constant_value( data_forIO, -counter_mode_amp[icoord]/cosmo_vfact );
 
 				music::ulog.Print("Writing CDM displacements");
+				{ char t[64]; std::snprintf(t, sizeof t, "x_%d", icoord); gpuref::dump_hierarchy(data_forIO, t); }
 				the_output_plugin->write_dm_position(icoord, data_forIO);
 			}
 

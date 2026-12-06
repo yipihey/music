@@ -22,6 +22,7 @@
 #include "densities.hh"
 #include "random.hh"
 #include "convolution_kernel.hh"
+#include "dump_gpuref.hh"
 
 //TODO: this should be a larger number by default, just to maintain consistency with old default
 #define DEF_RAN_CUBE_SIZE 32
@@ -354,7 +355,9 @@ void GenerateDensityHierarchy(config_file &cf, const cosmology::calculator* cc, 
 		top = new DensityGrid<real_t>(nbase, nbase, nbase);
 		music::ilog.Print("Performing noise convolution on level %3d", levelmin);
 		rand.load(*top, levelmin);
+		gpuref::dump_density(*top, "noise", levelmin);
 		convolution::perform(the_tf_kernel->fetch_kernel(levelmin, false), reinterpret_cast<void *>(top->get_data_ptr()), shift, fix, flip);
+		gpuref::dump_density(*top, "conv", levelmin);
 
 		delta.create_base_hierarchy(levelmin);
 
@@ -385,15 +388,18 @@ void GenerateDensityHierarchy(config_file &cf, const cosmology::calculator* cc, 
 
 			// load white noise for patch
 			rand.load(*fine, levelmin + i);
+			gpuref::dump_density(*fine, "noise", levelmin + i);
 
 			convolution::perform(the_tf_kernel->fetch_kernel(levelmin + i, true),
 										 reinterpret_cast<void *>(fine->get_data_ptr()), shift, fix, flip);
+			gpuref::dump_density(*fine, "conv", levelmin + i);
 
 			if( fourier_splicing ){
 				if (i == 1)
 					fft_interpolate(*top, *fine, margin, true);
 				else
 					fft_interpolate(*coarse, *fine, margin, false);
+				gpuref::dump_density(*fine, "spliced", levelmin + i);
 			}
 
 			delta.add_patch(refh.offset(levelmin + i, 0),
@@ -428,6 +434,7 @@ void GenerateDensityHierarchy(config_file &cf, const cosmology::calculator* cc, 
 		music::ulog << " - Density calculation took " << tend - tstart << "s." << std::endl;
 #endif
 
+	gpuref::dump_hierarchy(delta, "delta_TF", false, (int)levelmin);
 	if( !fourier_splicing ){
 		coarsen_density(refh,delta,false);
 	}
@@ -452,11 +459,18 @@ void normalize_density(grid_hierarchy &delta)
 		ny = delta.get_grid(levelmin)->size(1);
 		nz = delta.get_grid(levelmin)->size(2);
 
-#pragma omp parallel for reduction(+ : sum)
+		// (Vespa IC-fast: deterministic reduction, per-plane partial sums summed in order)
+		std::vector<long double> part(nx, 0.0L);
+#pragma omp parallel for
 		for (int ix = 0; ix < (int)nx; ++ix)
+		{
+			long double s = 0.0L;
 			for (size_t iy = 0; iy < ny; ++iy)
 				for (size_t iz = 0; iz < nz; ++iz)
-					sum += (*delta.get_grid(levelmin))(ix, iy, iz);
+					s += (*delta.get_grid(levelmin))(ix, iy, iz);
+			part[ix] = s;
+		}
+		for (size_t ix = 0; ix < nx; ++ix) sum += part[ix];
 
 		sum /= (double)(nx * ny * nz);
 	}
@@ -492,11 +506,18 @@ void normalize_levelmin_density(grid_hierarchy &delta)
 		ny = delta.get_grid(levelmin)->size(1);
 		nz = delta.get_grid(levelmin)->size(2);
 
-#pragma omp parallel for reduction(+ : sum)
+		// (Vespa IC-fast: deterministic reduction, per-plane partial sums summed in order)
+		std::vector<long double> part(nx, 0.0L);
+#pragma omp parallel for
 		for (int ix = 0; ix < (int)nx; ++ix)
+		{
+			long double s = 0.0L;
 			for (size_t iy = 0; iy < ny; ++iy)
 				for (size_t iz = 0; iz < nz; ++iz)
-					sum += (*delta.get_grid(levelmin))(ix, iy, iz);
+					s += (*delta.get_grid(levelmin))(ix, iy, iz);
+			part[ix] = s;
+		}
+		for (size_t ix = 0; ix < nx; ++ix) sum += part[ix];
 
 		sum /= (double)(nx * ny * nz);
 	}
