@@ -660,6 +660,8 @@ int music_run_config(config_file &cf, const std::string &cfname)
 				const double kmin = M_PI / L, kmax = 1.01 * sqrt(3.0) * M_PI * (double)(1ull << rh_TF.levelmax()) / L;
 				const size_t ntab = cf.get_value_safe<size_t>("setup", "noise_tf_nodes", 1u << 21);
 				dump_tf_table(the_cosmo_calc.get(), my_tf_type, noise_dir + "/tf1.bin", kmin, kmax, ntab);
+				//... theta_matter kernel (the velocity transfer MUSIC's 2LPT branch convolves; = delta_matter when the file has Tv = T): tf_theta.bin
+				dump_tf_table(the_cosmo_calc.get(), theta_matter, noise_dir + "/tf_theta.bin", kmin, kmax, ntab);
 				std::unique_ptr<cosmology::calculator> calc2;
 				if (!tf2_file.empty())
 				{

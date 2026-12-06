@@ -182,7 +182,17 @@ public:
         // set up transfer functions and compute normalisation
         transfer_function_ = select_transfer_function_plugin(cf, cosmo_param_);
         transfer_function_->intialise();
-        if( !transfer_function_->tf_isnormalised_ ){
+        if( cf.get_value_safe<std::string>("cosmology","normalisation","sigma_8") == "A_s" ){
+            // gpuref: normalisation from the primordial amplitude A_s, NO sigma_8 / D+ back-scaling.  The (camb_file / CLASS) transfer functions are
+            // R = 1 normalised at z_start already, so P(k) = pnorm k^ns T(k)^2 with MUSIC's 8 pi^3 convention (P_CAMB / 8 pi^3) and T_file = X/k^2:
+            //   pnorm = 2 pi^2 A_s (h/k_p)^(ns-1) / (8 pi^3) = A_s (h/k_p)^(ns-1) / (4 pi)
+            if( std::abs(astart_-atarget_) > 1e-12*astart_ ) throw std::runtime_error("normalisation = A_s requires ztarget == zstart (transfer function at z_start)");
+            const double As = cosmo_param_["A_s"], kp = cosmo_param_["k_p"], h = cosmo_param_["h"], ns = cosmo_param_["n_s"];
+            if( As <= 0.0 ) throw std::runtime_error("normalisation = A_s requires A_s > 0");
+            cosmo_param_.set("pnorm", As * std::pow(h/kp, ns-1.0) / (4.0*M_PI));
+            auto sigma8 = this->compute_sigma8() * std::sqrt(cosmo_param_["pnorm"]);
+            music::ilog << "Fixing PS normalisation from A_s = " << As << " (k_p = " << kp << " /Mpc), no back-scaling; sigma_8(z_start) = " << sigma8 << ", back-scaled by D+_start = " << sigma8/Dplus_start_ << std::endl;
+        }else if( !transfer_function_->tf_isnormalised_ ){
             cosmo_param_.set("pnorm", this->compute_pnorm_from_sigma8()*Dplus_start_*Dplus_start_ );
             music::ilog << "Fixing PS normalisation from specified sigma8 = " <<  cosmo_param_["sigma_8"] << std::endl;
         }else{
