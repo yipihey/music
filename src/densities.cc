@@ -344,6 +344,26 @@ void GenerateDensityHierarchy(config_file &cf, const cosmology::calculator* cc, 
 	convolution::kernel_creator *the_kernel_creator  = convolution::get_kernel_map()["tf_kernel_k"];
 	convolution::kernel *the_tf_kernel = the_kernel_creator->create(cf, ptf, refh, type);
 
+	//... GPU-port reference: the convolution kernel T(k) = sqrt(pnorm) k^(ns/2) T_tf(k) (what TransferFunction_k::compute returns) on 2^21 log-k nodes (icfast tf1.bin format),
+	//... one file per transfer-function type (kern_<type>.bin; type = the tf_type enum integer)
+	if (gpuref::on())
+	{
+		const double Lb = cf.get_value<double>("setup", "boxlength");
+		const double kmin = M_PI / Lb, kmax = 1.01 * sqrt(3.0) * M_PI * (double)(1ull << levelmax) / Lb;
+		const size_t ntab = 1u << 21;
+		TransferFunction_k tfk(type, ptf, ptf->cosmo_params_["n_s"], ptf->cosmo_params_["pnorm"]);
+		char fn[512];
+		std::snprintf(fn, sizeof fn, "%s/kern_%d.bin", gpuref::dir(), (int)type);
+		std::ofstream ofs(fn, std::ios::binary);
+		double hd[3] = {log(kmin), log(kmax), (double)ntab};
+		ofs.write(reinterpret_cast<const char *>(hd), sizeof(hd));
+		std::vector<double> tk(ntab);
+		for (size_t i = 0; i < ntab; ++i)
+			tk[i] = tfk.compute(exp(hd[0] + (hd[1] - hd[0]) * (double)i / (double)(ntab - 1)));
+		ofs.write(reinterpret_cast<const char *>(tk.data()), sizeof(double) * ntab);
+		gpuref::logf("K kern_%d.bin type %d kmin %.17g kmax %.17g n %zu\n", (int)type, (int)type, kmin, kmax, ntab);
+	}
+
 	/***** PERFORM CONVOLUTIONS *****/
 	{
 		//... create and initialize density grids with white noise

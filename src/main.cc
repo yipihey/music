@@ -460,6 +460,8 @@ int music_run_config(config_file &cf, const std::string &cfname)
 
 	double cosmo_dplus = the_cosmo_calc->get_growth_factor(astart) / the_cosmo_calc->get_growth_factor(1.0);
 	double cosmo_vfact = the_cosmo_calc->get_vfact(astart);
+	gpuref::logf("# cosmo vfact %.17g f %.17g dplus %.17g Omega_r %.17g Omega_m %.17g Omega_DE %.17g H0 %.17g\n", cosmo_vfact, the_cosmo_calc->get_f(astart), cosmo_dplus,
+							 the_cosmo_calc->get_parameters()["Omega_r"], the_cosmo_calc->get_parameters()["Omega_m"], the_cosmo_calc->get_parameters()["Omega_DE"], the_cosmo_calc->get_parameters()["H0"]);
 
 	// if (!the_cosmo_calc.get()->transfer_function_.get()->tf_has_total0()){
 	// 	the_cosmo_calc->cosmo_param_["pnorm"] *= cosmo_dplus * cosmo_dplus;
@@ -946,6 +948,8 @@ int music_run_config(config_file &cf, const std::string &cfname)
 			}
 			music::ilog << "-------------------------------------------------------------------------------" << std::endl;
 
+			gpuref::pfx() = dm_only ? "" : "cv_";
+			gpuref::logf("P pass %s\n", dm_only ? "dm_only" : "cv_ (CDM velocities)");
 			GenerateDensityHierarchy(cf, the_cosmo_calc.get(), my_tf_type, rh_TF, rand, f, false, false);
 			coarsen_density(rh_Poisson, f, use_fourier_coarsening);
 			gpuref::dump_hierarchy(f, "f_coarsened");
@@ -1092,10 +1096,14 @@ int music_run_config(config_file &cf, const std::string &cfname)
 				music::ilog << "-------------------------------------------------------------------------------" << std::endl;
 				music::ulog.Print("Computing baryon displacements...");
 
+				gpuref::pfx() = "bv_";
+				gpuref::logf("P pass bv_ (baryon velocities)\n");
 				GenerateDensityHierarchy(cf, the_cosmo_calc.get(), theta_baryon, rh_TF, rand, f, false, bbshift);
 				coarsen_density(rh_Poisson, f, use_fourier_coarsening);
+				gpuref::dump_hierarchy(f, "f_coarsened");
 				f.add_refinement_mask(rh_Poisson.get_coord_shift());
 				normalize_density(f);
+				gpuref::dump_hierarchy(f, "f");
 
 				u1 = f;
 				u1.zero();
@@ -1104,7 +1112,11 @@ int music_run_config(config_file &cf, const std::string &cfname)
 					f2LPT = f;
 
 				//... compute 1LPT term
+				gpuref::logf("S solve 1LPT\n");
 				the_poisson_solver->solve(f, u1);
+				gpuref::dump_hierarchy(u1, "u1");
+				gpuref::dump_hierarchy(u1, "u1", true);
+				gpuref::dump_hierarchy(f, "f_postsolve");
 
 				music::ilog.Print("Writing baryon potential");
 				the_output_plugin->write_gas_potential(u1);
@@ -1118,7 +1130,12 @@ int music_run_config(config_file &cf, const std::string &cfname)
 				else
 					compute_2LPT_source_FFT(cf, u1, f2LPT);
 
+				gpuref::dump_hierarchy(f2LPT, "src2");
+				gpuref::dump_hierarchy(f2LPT, "src2", true);
+				gpuref::logf("S solve 2LPT\n");
 				the_poisson_solver->solve(f2LPT, u2LPT);
+				gpuref::dump_hierarchy(u2LPT, "u2");
+				gpuref::dump_hierarchy(u2LPT, "u2", true);
 
 				//... if doing the hybrid step, we need a combined source term
 				if (bdefd)
@@ -1133,6 +1150,8 @@ int music_run_config(config_file &cf, const std::string &cfname)
 				u2LPT *= 6.0 / 7.0 / vfac2lpt;
 				u1 += u2LPT;
 				u2LPT.deallocate();
+				gpuref::dump_hierarchy(u1, "u1v");
+				gpuref::dump_hierarchy(f, "fv");
 
 				// grid_hierarchy data_forIO(u1);
 				data_forIO = u1;
@@ -1145,6 +1164,7 @@ int music_run_config(config_file &cf, const std::string &cfname)
 						poisson_hybrid(*data_forIO.get_grid(data_forIO.levelmax()), icoord, grad_order,
 													 data_forIO.levelmin() == data_forIO.levelmax(), decic_baryons);
 						*data_forIO.get_grid(data_forIO.levelmax()) /= (double)(1ull << f.levelmax());
+						{ char t[64]; std::snprintf(t, sizeof t, "hybv_%d", icoord); gpuref::dump_hierarchy(data_forIO, t, false, data_forIO.levelmax()); }
 						the_poisson_solver->gradient_add(icoord, u1, data_forIO);
 					}
 					else
@@ -1169,6 +1189,7 @@ int music_run_config(config_file &cf, const std::string &cfname)
 					if( do_counter_mode ) add_constant_value( data_forIO, -counter_mode_amp[icoord] );
 
 					music::ulog.Print("Writing baryon velocities");
+					{ char t[64]; std::snprintf(t, sizeof t, "v_%d", icoord); gpuref::dump_hierarchy(data_forIO, t); }
 					the_output_plugin->write_gas_velocity(icoord, data_forIO);
 				}
 				data_forIO.deallocate();
@@ -1189,10 +1210,14 @@ int music_run_config(config_file &cf, const std::string &cfname)
 				if (!do_baryons || !the_cosmo_calc->transfer_function_->tf_is_distinct())
 					my_tf_type = delta_matter;
 
+				gpuref::pfx() = "cd_";
+				gpuref::logf("P pass cd_ (CDM displacements)\n");
 				GenerateDensityHierarchy(cf, the_cosmo_calc.get(), my_tf_type, rh_TF, rand, f, false, false);
 				coarsen_density(rh_Poisson, f, use_fourier_coarsening);
+				gpuref::dump_hierarchy(f, "f_coarsened");
 				f.add_refinement_mask(rh_Poisson.get_coord_shift());
 				normalize_density(f);
+				gpuref::dump_hierarchy(f, "f");
 
 				music::ulog.Print("Writing CDM data");
 				the_output_plugin->write_dm_density(f);
@@ -1204,7 +1229,11 @@ int music_run_config(config_file &cf, const std::string &cfname)
 					f2LPT = f;
 
 				//... compute 1LPT term
+				gpuref::logf("S solve 1LPT\n");
 				the_poisson_solver->solve(f, u1);
+				gpuref::dump_hierarchy(u1, "u1");
+				gpuref::dump_hierarchy(u1, "u1", true);
+				gpuref::dump_hierarchy(f, "f_postsolve");
 
 				//... compute 2LPT term
 				u2LPT = f;
@@ -1215,7 +1244,12 @@ int music_run_config(config_file &cf, const std::string &cfname)
 				else
 					compute_2LPT_source_FFT(cf, u1, f2LPT);
 
+				gpuref::dump_hierarchy(f2LPT, "src2");
+				gpuref::dump_hierarchy(f2LPT, "src2", true);
+				gpuref::logf("S solve 2LPT\n");
 				the_poisson_solver->solve(f2LPT, u2LPT);
+				gpuref::dump_hierarchy(u2LPT, "u2");
+				gpuref::dump_hierarchy(u2LPT, "u2", true);
 
 				if (bdefd)
 				{
@@ -1227,6 +1261,8 @@ int music_run_config(config_file &cf, const std::string &cfname)
 				u2LPT *= 3.0 / 7.0;
 				u1 += u2LPT;
 				u2LPT.deallocate();
+				gpuref::dump_hierarchy(u1, "u1d");
+				gpuref::dump_hierarchy(f, "fd");
 			}
 			else
 			{
@@ -1290,10 +1326,14 @@ int music_run_config(config_file &cf, const std::string &cfname)
 				music::ilog << "-------------------------------------------------------------------------------" << std::endl;
 				music::ulog.Print("Computing baryon density...");
 
+				gpuref::pfx() = "bd_";
+				gpuref::logf("P pass bd_ (baryon density, LLA=%d)\n", (int)do_LLA);
 				GenerateDensityHierarchy(cf, the_cosmo_calc.get(), delta_baryon, rh_TF, rand, f, true, false);
 				coarsen_density(rh_Poisson, f, use_fourier_coarsening);
+				gpuref::dump_hierarchy(f, "f_coarsened");
 				f.add_refinement_mask(rh_Poisson.get_coord_shift());
 				normalize_density(f);
+				gpuref::dump_hierarchy(f, "f");
 
 				if (!do_LLA)
 					the_output_plugin->write_gas_density(f);
@@ -1303,7 +1343,10 @@ int music_run_config(config_file &cf, const std::string &cfname)
 					u1.zero();
 
 					//... compute 1LPT term
+					gpuref::logf("S solve 1LPT\n");
 					the_poisson_solver->solve(f, u1);
+					gpuref::dump_hierarchy(u1, "u1");
+					gpuref::dump_hierarchy(u1, "u1", true);
 
 					//... compute 2LPT term
 					u2LPT = f;
@@ -1314,13 +1357,22 @@ int music_run_config(config_file &cf, const std::string &cfname)
 					else
 						compute_2LPT_source_FFT(cf, u1, f2LPT);
 
+					gpuref::dump_hierarchy(f2LPT, "src2");
+					gpuref::dump_hierarchy(f2LPT, "src2", true);
+					gpuref::logf("S solve 2LPT\n");
 					the_poisson_solver->solve(f2LPT, u2LPT);
+					gpuref::dump_hierarchy(u2LPT, "u2");
+					gpuref::dump_hierarchy(u2LPT, "u2", true);
 					u2LPT *= 3.0 / 7.0;
 					u1 += u2LPT;
 					u2LPT.deallocate();
+					gpuref::dump_hierarchy(u1, "u1d");
+					gpuref::dump_hierarchy(u1, "u1d", true);
 
 					compute_LLA_density(u1, f, grad_order);
+					gpuref::dump_hierarchy(f, "lla");
 					normalize_density(f);
+					gpuref::dump_hierarchy(f, "lla_n");
 
 					music::ulog.Print("Writing baryon density");
 					the_output_plugin->write_gas_density(f);

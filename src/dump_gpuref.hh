@@ -20,6 +20,12 @@ inline const char *dir()
 	return d;
 }
 inline bool on() { return dir() != nullptr; }
+// pass prefix (baryon runs): every dumped tag is prefixed by pfx() ("cv_" CDM velocities, "bv_" baryon velocities, "cd_" CDM displacements, "bd_" baryon density); empty for the dm-only pipeline
+inline std::string &pfx()
+{
+	static std::string p;
+	return p;
+}
 // The 19-point (6th order) MG stencil reaches +-2 and +-3 cells along an axis, but red-black colouring (ix+iy+iz)%2 only decouples +-1: cells two apart have the SAME
 // colour, so the threaded Gauss-Seidel sweep races (reads of cells updated concurrently) and the solution varies run to run (~1e-6 rel).  MUSIC_SERIAL_GS=1 runs the
 // sweep serially (lexicographic order within each colour): the deterministic, well-defined reference.
@@ -30,8 +36,9 @@ inline bool serial_gs()
 }
 
 // MUSIC_DUMP_TAGS="x_0,x_1,u1@27,f@27": comma list of tags; "tag" = all levels, "tag@L" = level L only. Unset = dump everything.
-inline bool want(const std::string &tag, int level)
+inline bool want(const std::string &tag_, int level)
 {
+	const std::string tag = pfx() + tag_;
 	static const char *e = std::getenv("MUSIC_DUMP_TAGS");
 	if (!e)
 		return true;
@@ -59,7 +66,7 @@ inline void logf(const char *fmt, ...)
 inline void write_raw(const char *tag, int level, const std::vector<double> &buf)
 {
 	char name[512];
-	std::snprintf(name, sizeof name, "%s/%s_L%02d.f64", dir(), tag, level);
+	std::snprintf(name, sizeof name, "%s/%s%s_L%02d.f64", dir(), pfx().c_str(), tag, level);
 	FILE *f = std::fopen(name, "wb");
 	std::fwrite(buf.data(), sizeof(double), buf.size(), f);
 	std::fclose(f);
@@ -87,7 +94,7 @@ void dump_hierarchy(const GridHierarchy<T> &h, const char *tag, bool ghosts = fa
 					buf.push_back((double)(*g)(i, j, k));
 		std::string t = std::string(tag) + (ghosts ? "_gh" : "");
 		write_raw(t.c_str(), L, buf);
-		logf("D %s %d %d %d %d %d %d %d %d %ld %ld %ld %d\n", t.c_str(), L, nx, ny, nz, nb, (int)g->offset(0), (int)g->offset(1), (int)g->offset(2),
+		logf("D %s%s %d %d %d %d %d %d %d %d %ld %ld %ld %d\n", pfx().c_str(), t.c_str(), L, nx, ny, nz, nb, (int)g->offset(0), (int)g->offset(1), (int)g->offset(2),
 				 (long)h.offset_abs(L, 0), (long)h.offset_abs(L, 1), (long)h.offset_abs(L, 2), ghosts ? 1 : 0);
 	}
 }
@@ -105,6 +112,6 @@ void dump_density(const G &g, const char *tag, int level)
 			for (size_t k = 0; k < g.nz_; ++k)
 				buf.push_back((double)g.data_[(i * g.ny_ + j) * g.nzp_ + k]);
 	write_raw(tag, level, buf);
-	logf("D %s %d %d %d %d 0 %d %d %d -1 -1 -1 0\n", tag, level, (int)g.nx_, (int)g.ny_, (int)g.nz_, g.ox_, g.oy_, g.oz_);
+	logf("D %s%s %d %d %d %d 0 %d %d %d -1 -1 -1 0\n", pfx().c_str(), tag, level, (int)g.nx_, (int)g.ny_, (int)g.nz_, g.ox_, g.oy_, g.oz_);
 }
 } // namespace gpuref
