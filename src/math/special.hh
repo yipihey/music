@@ -22,6 +22,7 @@
 namespace ic_options {
 inline bool splice_cinf = false;     // C-infinity ramp nu instead of the linear one (Meyer window is then C-infinity in k)
 inline bool panphasia_nyquist_zero = false; // PANPHASIA Nyquist-plane modes of the patch set to zero
+inline bool restrict_consistent = false;    // [setup] restrict_consistent = yes: f_{L+1} <- f_{L+1} - P (R f_{L+1} - f_L) before the Poisson solves (R = 8-cell mean, P = piecewise-constant injection)
 }
 
 // C-infinity smooth step on [0,1]: s(t) = e^{-1/t} / (e^{-1/t} + e^{-1/(1-t)}), s(0)=0, s(1)=1, s(t)+s(1-t)=1 (same identity as the linear nu)

@@ -34,6 +34,9 @@ void GenerateDensityUnigrid(config_file &cf, const cosmology::calculator*, tf_ty
 
 void normalize_density(grid_hierarchy &delta);
 
+//! [setup] restrict_consistent = yes: make every covered coarse cell equal the 8-cell mean of its children (f_{L+1} -= P(R f_{L+1} - f_L), P = injection)
+void restrict_consistent_sources(grid_hierarchy &f);
+
 void coarsen_density(const refinement_hierarchy &rh, GridHierarchy<real_t> &u, bool bfourier_coarsening );
 
 #endif

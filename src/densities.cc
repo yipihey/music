@@ -559,6 +559,46 @@ void normalize_levelmin_density(grid_hierarchy &delta)
 }
 
 
+void restrict_consistent_sources(grid_hierarchy &f)
+{
+	if (!ic_options::restrict_consistent) return;
+	for (unsigned L = f.levelmin(); L < f.levelmax(); ++L)
+	{
+		auto &F = *f.get_grid(L + 1);
+		const auto &C = *f.get_grid(L);
+		const int nx = F.size(0) / 2, ny = F.size(1) / 2, nz = F.size(2) / 2, ox = F.offset(0), oy = F.offset(1), oz = F.offset(2);
+		double dmax = 0.0, rmax = 0.0, cmax = 0.0;
+#pragma omp parallel for reduction(max : dmax, cmax)
+		for (int i = 0; i < nx; ++i)
+		{
+			const int i2 = 2 * i;
+			for (int j = 0, j2 = 0; j < ny; ++j, j2 += 2)
+				for (int k = 0, k2 = 0; k < nz; ++k, k2 += 2)
+				{
+					const double r = 0.125 * (F(i2 + 1, j2, k2) + F(i2, j2 + 1, k2) + F(i2, j2, k2 + 1) + F(i2 + 1, j2 + 1, k2) +
+											  F(i2 + 1, j2, k2 + 1) + F(i2 + 1, j2 + 1, k2 + 1) + F(i2, j2 + 1, k2 + 1) + F(i2, j2, k2));
+					const double c = C(i + ox, j + oy, k + oz), d = r - c;
+					dmax = std::max(dmax, std::fabs(d)); cmax = std::max(cmax, std::fabs(c));
+					for (int a = 0; a < 2; ++a) for (int b = 0; b < 2; ++b) for (int e = 0; e < 2; ++e) F(i2 + a, j2 + b, k2 + e) -= d;
+				}
+		}
+#pragma omp parallel for reduction(max : rmax)
+		for (int i = 0; i < nx; ++i)
+		{
+			const int i2 = 2 * i;
+			for (int j = 0, j2 = 0; j < ny; ++j, j2 += 2)
+				for (int k = 0, k2 = 0; k < nz; ++k, k2 += 2)
+				{
+					const double r = 0.125 * (F(i2 + 1, j2, k2) + F(i2, j2 + 1, k2) + F(i2, j2, k2 + 1) + F(i2 + 1, j2 + 1, k2) +
+											  F(i2 + 1, j2, k2 + 1) + F(i2 + 1, j2 + 1, k2 + 1) + F(i2, j2 + 1, k2 + 1) + F(i2, j2, k2));
+					rmax = std::max(rmax, std::fabs(r - (double)C(i + ox, j + oy, k + oz)));
+				}
+		}
+		music::ilog.Print("restrict_consistent L%u: max|R f_fine - f| before %.3e (max|f| %.3e), after %.3e", L + 1, dmax, cmax, rmax);
+	}
+	gpuref::dump_hierarchy(f, "f_rcons");
+}
+
 void coarsen_density(const refinement_hierarchy &rh, GridHierarchy<real_t> &u, bool bfourier_coarsening )
 {
 	const unsigned levelmin_TF = u.levelmin();
