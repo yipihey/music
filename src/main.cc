@@ -934,6 +934,10 @@ int music_run_config(config_file &cf, const std::string &cfname)
 
 			tf_type my_tf_type = theta_cdm;
 			bool dm_only = !do_baryons;
+			// [setup] x_from_delta = yes (no baryons): displacements (and the 2LPT source) from the DENSITY transfer delta_matter, velocities from the velocity transfer theta_matter
+			// (as the baryon branch does with cdm: separate f for x and v); default no = single field theta_matter for both (original behaviour)
+			const bool x_from_delta = dm_only && cf.get_value_safe<bool>("setup", "x_from_delta", false);
+			const bool sep_disp = !dm_only || x_from_delta;
 			if (!do_baryons || !tf_has_velocities)
 				my_tf_type = theta_matter;
 
@@ -1029,7 +1033,7 @@ int music_run_config(config_file &cf, const std::string &cfname)
 				f2LPT *= 6.0 / 7.0 / vfac2lpt;
 				f += f2LPT;
 
-				if (!dm_only)
+				if (sep_disp)
 					f2LPT.deallocate();
 			}
 
@@ -1086,7 +1090,7 @@ int music_run_config(config_file &cf, const std::string &cfname)
 				}
 			}
 			data_forIO.deallocate();
-			if (!dm_only)
+			if (sep_disp)
 				u1.deallocate();
 
 			if (do_baryons && (tf_has_velocities || bsph))
@@ -1203,7 +1207,7 @@ int music_run_config(config_file &cf, const std::string &cfname)
 
 			//... if baryons are enabled, the displacements have to be recomputed
 			//... otherwise we can compute them directly from the velocities
-			if (!dm_only)
+			if (sep_disp)
 			{
 				// my_tf_type is cdm if do_baryons==true, total otherwise
 				my_tf_type = delta_cdm;
@@ -1220,8 +1224,11 @@ int music_run_config(config_file &cf, const std::string &cfname)
 				gpuref::dump_hierarchy(f, "f");
 
 				music::ulog.Print("Writing CDM data");
-				the_output_plugin->write_dm_density(f);
-				the_output_plugin->write_dm_mass(f);
+				if (!dm_only) // (dm_only + x_from_delta: density and mass were written in the first pass)
+				{
+					the_output_plugin->write_dm_density(f);
+					the_output_plugin->write_dm_mass(f);
+				}
 				u1 = f;
 				u1.zero();
 
