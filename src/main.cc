@@ -417,6 +417,8 @@ int music_run_config(config_file &cf, const std::string &cfname)
 		if (nq != "patch" && nq != "zero") throw std::runtime_error("[random] nyquist must be patch|zero");
 		ic_options::splice_cinf = (sw == "cinf");
 		ic_options::panphasia_nyquist_zero = (nq == "zero");
+		ic_options::restrict_consistent = cf.get_value_safe<bool>("setup", "restrict_consistent", false);
+		music::ilog.Print("IC definition: restrict_consistent = %d", (int)ic_options::restrict_consistent);
 		music::ilog.Print("IC definition: splice_window = %s, PANPHASIA Nyquist = %s", sw.c_str(), nq.c_str());
 	}
 	CONFIG::FFTW_threads_ok = FFTW_API(init_threads)();
@@ -616,6 +618,7 @@ int music_run_config(config_file &cf, const std::string &cfname)
 			f.add_refinement_mask(rh_Poisson.get_coord_shift());
 
 			normalize_density(f);
+				restrict_consistent_sources(f);
 
 			music::ulog.Print("Writing CDM data");
 			the_output_plugin->write_dm_mass(f);
@@ -679,6 +682,7 @@ int music_run_config(config_file &cf, const std::string &cfname)
 				coarsen_density(rh_Poisson, f, use_fourier_coarsening);
 				f.add_refinement_mask(rh_Poisson.get_coord_shift());
 				normalize_density(f);
+				restrict_consistent_sources(f);
 
 				if (!do_LLA)
 				{
@@ -728,6 +732,7 @@ int music_run_config(config_file &cf, const std::string &cfname)
 					compute_LLA_density(u, f, grad_order);
 					u.deallocate();
 					normalize_density(f);
+				restrict_consistent_sources(f);
 					music::ulog.Print("Writing baryon density");
 					the_output_plugin->write_gas_density(f);
 				}
@@ -752,6 +757,7 @@ int music_run_config(config_file &cf, const std::string &cfname)
 					coarsen_density(rh_Poisson, f, use_fourier_coarsening);
 					f.add_refinement_mask(rh_Poisson.get_coord_shift());
 					normalize_density(f);
+				restrict_consistent_sources(f);
 					u = f;
 					u.zero();
 					the_poisson_solver->solve(f, u);
@@ -821,6 +827,7 @@ int music_run_config(config_file &cf, const std::string &cfname)
 				coarsen_density(rh_Poisson, f, use_fourier_coarsening);
 				f.add_refinement_mask(rh_Poisson.get_coord_shift());
 				normalize_density(f);
+				restrict_consistent_sources(f);
 
 				u = f;
 				u.zero();
@@ -879,6 +886,7 @@ int music_run_config(config_file &cf, const std::string &cfname)
 				coarsen_density(rh_Poisson, f, use_fourier_coarsening);
 				f.add_refinement_mask(rh_Poisson.get_coord_shift());
 				normalize_density(f);
+				restrict_consistent_sources(f);
 
 				u = f;
 				u.zero();
@@ -960,6 +968,7 @@ int music_run_config(config_file &cf, const std::string &cfname)
 			coarsen_density(rh_Poisson, f, use_fourier_coarsening);
 			f.add_refinement_mask(rh_Poisson.get_coord_shift());
 			normalize_density(f);
+				restrict_consistent_sources(f);
 
 			if (dm_only)
 			{
@@ -1065,6 +1074,7 @@ int music_run_config(config_file &cf, const std::string &cfname)
 				coarsen_density(rh_Poisson, f, use_fourier_coarsening);
 				f.add_refinement_mask(rh_Poisson.get_coord_shift());
 				normalize_density(f);
+				restrict_consistent_sources(f);
 
 				u1 = f;
 				u1.zero();
@@ -1162,6 +1172,7 @@ int music_run_config(config_file &cf, const std::string &cfname)
 				coarsen_density(rh_Poisson, f, use_fourier_coarsening);
 				f.add_refinement_mask(rh_Poisson.get_coord_shift());
 				normalize_density(f);
+				restrict_consistent_sources(f);
 
 				music::ulog.Print("Writing CDM data");
 				the_output_plugin->write_dm_density(f);
@@ -1260,6 +1271,7 @@ int music_run_config(config_file &cf, const std::string &cfname)
 				coarsen_density(rh_Poisson, f, use_fourier_coarsening);
 				f.add_refinement_mask(rh_Poisson.get_coord_shift());
 				normalize_density(f);
+				restrict_consistent_sources(f);
 
 				if (!do_LLA)
 					the_output_plugin->write_gas_density(f);
@@ -1287,6 +1299,7 @@ int music_run_config(config_file &cf, const std::string &cfname)
 
 					compute_LLA_density(u1, f, grad_order);
 					normalize_density(f);
+				restrict_consistent_sources(f);
 
 					music::ulog.Print("Writing baryon density");
 					the_output_plugin->write_gas_density(f);
@@ -1303,6 +1316,7 @@ int music_run_config(config_file &cf, const std::string &cfname)
 				coarsen_density(rh_Poisson, f, use_fourier_coarsening);
 				f.add_refinement_mask(rh_Poisson.get_coord_shift());
 				normalize_density(f);
+				restrict_consistent_sources(f);
 
 				music::ulog.Print("Writing baryon density");
 				the_output_plugin->write_gas_density(f);
