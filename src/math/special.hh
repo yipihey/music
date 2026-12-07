@@ -18,11 +18,27 @@
 
 #include <cmath>
 
+// IC definition options (set from the config: [setup] splice_window = meyer|cinf, [random] nyquist = patch|zero)
+namespace ic_options {
+inline bool splice_cinf = false;     // C-infinity ramp nu instead of the linear one (Meyer window is then C-infinity in k)
+inline bool panphasia_nyquist_zero = false; // PANPHASIA Nyquist-plane modes of the patch set to zero
+}
+
+// C-infinity smooth step on [0,1]: s(t) = e^{-1/t} / (e^{-1/t} + e^{-1/(1-t)}), s(0)=0, s(1)=1, s(t)+s(1-t)=1 (same identity as the linear nu)
+inline double cinf_step( double t )
+{
+	if( t <= 0.0 ) return 0.0;
+	if( t >= 1.0 ) return 1.0;
+	const double a = std::exp(-1.0/t), b = std::exp(-1.0/(1.0-t));
+	return a/(a+b);
+}
+
 inline double Meyer_scaling_function( double k, double kmax )
 {
 	constexpr double twopithirds{2.0*M_PI/3.0};
 	constexpr double fourpithirds{4.0*M_PI/3.0};
-	auto nu = []( double x ){ return x<0.0?0.0:(x<1.0?x:1.0); };
+	const bool cinf = ic_options::splice_cinf;
+	auto nu = [cinf]( double x ){ return cinf ? cinf_step(x) : (x<0.0?0.0:(x<1.0?x:1.0)); };
 
     k = std::abs(k)/kmax * 2 * M_PI;
 
