@@ -5,6 +5,7 @@
 #include <stdint.h>
 
 #include "densities.hh"
+#include "math/special.hh"
 #include "HDF_IO.hh"
 
 //const int maxdim = 60, maxlev = 50, maxpow = 3 * maxdim;
@@ -542,6 +543,11 @@ void RNG_panphasia::fill_grid(int level, DensityGrid<real_t> &R)
 
           RE(pc0[idx]) = x.real();
           IM(pc0[idx]) = x.imag();
+        }
+        else if (ic_options::panphasia_nyquist_zero)
+        { // geometry-independent definition: Nyquist-plane modes of the patch carry no power
+          RE(pc0[idx]) = 0.0;
+          IM(pc0[idx]) = 0.0;
         }
       }
 

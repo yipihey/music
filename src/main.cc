@@ -52,6 +52,7 @@ extern "C"
 
 #include <convolution_kernel.hh>
 #include <perturbation_theory.hh>
+#include "math/special.hh"
 #include <cosmology_parameters.hh>
 #include <cosmology_calculator.hh>
 #include <transfer_function.hh>
@@ -408,6 +409,16 @@ int music_run_config(config_file &cf, const std::string &cfname)
 	//------------------------------------------------------------------------------
 	//... init multi-threading
 	//------------------------------------------------------------------------------
+	// IC definition options
+	{
+		std::string sw = cf.get_value_safe<std::string>("setup", "splice_window", "meyer");
+		std::string nq = cf.get_value_safe<std::string>("random", "nyquist", "patch");
+		if (sw != "meyer" && sw != "cinf") throw std::runtime_error("[setup] splice_window must be meyer|cinf");
+		if (nq != "patch" && nq != "zero") throw std::runtime_error("[random] nyquist must be patch|zero");
+		ic_options::splice_cinf = (sw == "cinf");
+		ic_options::panphasia_nyquist_zero = (nq == "zero");
+		music::ilog.Print("IC definition: splice_window = %s, PANPHASIA Nyquist = %s", sw.c_str(), nq.c_str());
+	}
 	CONFIG::FFTW_threads_ok = FFTW_API(init_threads)();
 	CONFIG::num_threads = cf.get_value_safe<unsigned>("execution", "NumThreads",std::thread::hardware_concurrency());
 
