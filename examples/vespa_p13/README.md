@@ -21,3 +21,6 @@ The density array (`rho`) has uninitialised cells at levels 10 to 12. Do not use
 Keep the descriptor, cosmology, transfer file, `ref_center`, `ref_extent`, `padding` and `levelmin` to get the same initial
 conditions. For another halo change only `ref_center` and `ref_extent`: the phases stay those of the same universe.
 Level 27 (`levelmax = 27`) takes about 30 minutes and 40 GB of disk. For levels 28 and 29 use the GPU port.
+
+`class/` holds the CLASS tables (background and transfer functions at 85 redshifts, `run_p13.ini`) that Vespa.jl needs to prepare a zoom of this universe.
+`class/unpack.sh <dir>` unpacks and verifies them. MUSIC itself does not read them.
