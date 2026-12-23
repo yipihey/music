@@ -4,7 +4,7 @@
 # Usage: bash deps/build_fftw_pic.sh [prefix]   (default ~/.local/fftw-pic)
 set -euo pipefail
 PREFIX="${1:-$HOME/.local/fftw-pic}"
-W="${FFTW_WORK:-/zpool/nvme/data/tabel_scratch/fftw_pic}"
+W="${FFTW_WORK:-$PREFIX/src}"                  # build directory (60 MB)
 [ -f /opt/rh/gcc-toolset-11/enable ] && source /opt/rh/gcc-toolset-11/enable
 mkdir -p "$W"; cd "$W"
 [ -f fftw-3.3.10.tar.gz ] || curl -sLO https://fftw.org/fftw-3.3.10.tar.gz
