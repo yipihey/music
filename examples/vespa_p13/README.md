@@ -24,3 +24,4 @@ Level 27 (`levelmax = 27`) takes about 30 minutes and 40 GB of disk. For levels 
 
 `class/` holds the CLASS tables (background and transfer functions at 85 redshifts, `run_p13.ini`) that Vespa.jl needs to prepare a zoom of this universe.
 `class/unpack.sh <dir>` unpacks and verifies them. MUSIC itself does not read them.
+`class/make_tables.sh build/_deps/class-src <new dir>` recomputes them with CLASS and compares them with the stored ones (ours: within 2e-5 of each column maximum).
